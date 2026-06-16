@@ -131,10 +131,10 @@ SecureDrop 的设计目标：**一个普通人看得懂、拖得动、信得过�
 
 **优先级**：P0
 
-- **FR-02.1** 加密算法：AES-256-GCM（默认），备选 XChaCha20-Poly1305
+- **FR-02.1** 加密算法：v1.0 固定使用 AES-256-GCM；文件格式通过 `aead_alg` 字段预留 XChaCha20-Poly1305 兼容位，但 v1.0 不提供用户可选算法 UI。自定义算法选择规划在 v1.1+
 - **FR-02.2** 密钥派生：
-  - 密码模式：Argon2id（内存成本 64MB，迭代次数 3，并行度 4），随机生成 256-bit salt，派生 256-bit master key
-  - 密钥文件模式：`.key` 文件提供 256-bit 随机 master key，不经过 Argon2id；最终 AEAD key 通过 HKDF-SHA256 从 master key + file salt 派生
+  - 密码模式：随机生成 256-bit `kdf_salt`，使用 Argon2id（内存成本 64MB，迭代次数 3，并行度 4）派生 256-bit master key；再随机生成独立的 256-bit `file_salt`，通过 HKDF-SHA256 从 master key + `file_salt` 派生最终 AEAD key
+  - 密钥文件模式：`.key` 文件提供 256-bit 随机 master key，不经过 Argon2id；随机生成独立的 256-bit `file_salt`，最终 AEAD key 通过 HKDF-SHA256 从 master key + `file_salt` 派生
 - **FR-02.3** 加密产物格式：
   ```
   [4 bytes: magic = "SDRP"]
@@ -145,21 +145,24 @@ SecureDrop 的设计目标：**一个普通人看得懂、拖得动、信得过�
   [4 bytes: header_len (LE)]
   [header_len bytes: canonical header CBOR]
   [variable: encrypted metadata record]
-  [variable: encrypted chunk records]
+  [variable: encrypted AEAD chunk records]
   ```
-- **FR-02.4** Header 必须包含并认证：file_id、salt、KDF 参数、分卷参数（如有）、创建时间、header schema version；header 作为 AEAD AAD 参与认证，任何 header 篡改都必须导致解密失败
+- **FR-02.4** Header 必须包含并认证：file_id、`file_salt`、KDF 参数、分卷参数（如有）、创建时间、header schema version；密码模式还必须包含 `kdf_salt`。header 作为 AEAD AAD 参与认证，任何 header 篡改都必须导致解密失败
 - **FR-02.5** 原始文件名、扩展名、输入类型（file/directory）、归档标记、原始大小等元数据必须写入 encrypted metadata record，不得明文暴露；解密成功后再据此决定是否还原扩展名或自动解包
 - **FR-02.6** Payload 采用 chunked AEAD：
-  - 每个 chunk record 包含 chunk_index、nonce、ciphertext、16-byte authentication tag
-  - 每个 chunk 必须使用唯一 nonce；nonce 可随机生成，也可由 file_id + chunk_index 通过安全方式派生，但不得复用
-  - 每个 chunk 的 AAD 必须包含 magic/version/file_id/chunk_index/total_chunks/header_hash，防止重排、替换和跨文件拼接
+  - 每个 AEAD chunk record 包含 chunk_index、nonce、ciphertext、16-byte authentication tag
+  - AEAD chunk 是单个 `.enc` 或单个分卷文件内部的协议层加密块，默认大小按 11.1 Q4 策略为 16KB~4MB；不得与 FR-05 的 split volume（分卷文件）混用概念
+  - 每个 AEAD chunk 必须使用唯一 nonce；nonce 可随机生成，也可由 file_id + chunk_index 通过安全方式派生，但不得复用
+  - 每个 AEAD chunk 的 AAD 必须包含 magic/version/file_id/chunk_index/total_aead_chunks/header_hash，防止重排、替换和跨文件拼接
 - **FR-02.7** 加密进度通过 Tauri Event 实时推送前端（百分比 + 处理速度 MB/s）
 
 ### 4.3 解密引擎（FR-03）
 
 **优先级**：P0
 
-- **FR-03.1** 拖入 `.enc` 文件 → 弹出密码输入框 或 提示拖入 `.key` 文件
+- **FR-03.1** 拖入 `.enc` 文件或任一分卷文件后，系统先读取 magic/version/header 和 `credential_mode`：
+  - `credential_mode = 0 (password)` → 弹出密码输入框
+  - `credential_mode = 1 (key_file)` → 提示拖入 `.key` 文件
 - **FR-03.2** 密码验证流程：读取 magic/version/header → 校验格式版本和 header_hash → 根据 credential_mode 派生 AEAD key → 先解密并认证 metadata record
 - **FR-03.3** 密码错误或 header/payload 被篡改时，AEAD tag 校验失败 → UI 显示"密码错误或文件已损坏"，不得在目标路径留下任何部分明文
 - **FR-03.4** 解密写入必须使用临时文件/临时目录：所有 chunk 均认证通过后，再原子 rename 到最终路径；失败、取消或崩溃恢复时清理临时产物
@@ -172,7 +175,7 @@ SecureDrop 的设计目标：**一个普通人看得懂、拖得动、信得过�
 
 ### 4.4 密码与密钥管理（FR-04）
 
-**优先级**：P1（v1.0；MVP 仅包含密码输入、密码强度评估和随机密码生成）
+**优先级**：P1（v1.0；MVP 仅包含密码输入、密码强度评估、随机密码生成、复制随机密码和"我已保存密码"确认 gate）
 
 - **FR-04.1** 密码输入框，支持显示/隐藏切换
 - **FR-04.2** 集成 zxcvbn 密码强度评估算法，实时显示 0-4 级强度条
@@ -181,7 +184,8 @@ SecureDrop 的设计目标：**一个普通人看得懂、拖得动、信得过�
   - 3-4（强，绿色）：无警告
 - **FR-04.3** [生成随机密码] 按钮：默认 16 位，包含 a-z、A-Z、0-9、特殊字符
 - **FR-04.4** 随机密码可调长度（12-64 位），默认 16
-- **FR-04.5** **[导出 .txt 凭证]**：仅密码模式可导出纯文本凭证；密钥文件模式不导出明文 key 到 `.txt`。密码模式凭证格式如下：
+- **FR-04.5** MVP 必须提供 [复制密码] 按钮和"我已保存密码"勾选框；用户使用随机密码时，只有复制密码并勾选确认后才允许开始加密
+- **FR-04.6** **[导出 .txt 凭证]**：仅密码模式可导出纯文本凭证；密钥文件模式不导出明文 key 到 `.txt`。密码模式凭证格式如下：
   ```txt
   SecureDrop 加密凭证
   ====================
@@ -191,14 +195,14 @@ SecureDrop 的设计目标：**一个普通人看得懂、拖得动、信得过�
   加密产物：video.mov.enc
   密码：<明文密码>
   ```
-- **FR-04.6** **[导出 .key 密钥文件]**：生成 256-bit 随机 master key，用于密钥文件解密模式
+- **FR-04.7** **[导出 .key 密钥文件]**：生成 256-bit 随机 master key，用于密钥文件解密模式
   - `.key` 文件本身是 32 bytes 随机字节，无结构、无 metadata、无用户密码
-  - 使用 `.key` 模式加密时，`.enc` header 中 `credential_mode=key_file`，最终 AEAD key 由 `.key` 内容 + file salt 派生
+  - 使用 `.key` 模式加密时，`.enc` header 中 `credential_mode=key_file`，最终 AEAD key 由 `.key` 内容 + `file_salt` 派生
   - `.key` 文件不得保存用户输入密码；若用户选择密码模式，则导出 `.txt` 凭证而不是 `.key`
   - 解密时：拖入 `.key`，读取 32 bytes key material 并派生 AEAD key，跳过手动输入
-- **FR-04.7** `.key` 文件与 `.enc` 匹配方式：不依赖文件名关联，而是尝试用 `.key` 内容解密 `.enc`，AEAD tag 成功即匹配
-- **FR-04.8** 严禁在 `.enc` 文件或软件日志中存储明文密码或密码哈希
-- **FR-04.9** 若用户使用系统生成的随机密码，开始加密前必须完成以下任一动作：导出 `.txt` 凭证、复制密码并勾选"我已保存密码"、或改用 `.key` 密钥文件模式；否则禁用加密按钮，避免用户生成无法解密的产物
+- **FR-04.8** `.key` 文件与 `.enc` 匹配方式：不依赖文件名关联，而是尝试用 `.key` 内容解密 `.enc`，AEAD tag 成功即匹配
+- **FR-04.9** 严禁在 `.enc` 文件或软件日志中存储明文密码或密码哈希
+- **FR-04.10** 若用户使用系统生成的随机密码，开始加密前必须完成以下任一动作：导出 `.txt` 凭证、复制密码并勾选"我已保存密码"、或改用 `.key` 密钥文件模式；否则禁用加密按钮，避免用户生成无法解密的产物
 
 ### 4.5 云同步分卷加密（FR-05）
 
@@ -207,11 +211,11 @@ SecureDrop 的设计目标：**一个普通人看得懂、拖得动、信得过�
 - **FR-05.1** 加密配置面板提供 Toggle 开关：[启用云同步分卷优化]，默认关闭
 - **FR-05.2** 预设分卷大小下拉菜单：500MB / 1GB / 2GB / 自定义（MB 输入框）
 - **FR-05.3** 分卷文件命名规则：`{原文件名}.enc.{序号:03d}`，例如 `video.mov.enc.001`
-- **FR-05.4** 每个分卷必须包含完整的可识别头部和分卷元数据：magic、format_version、file_id、chunk_index、total_chunks、chunk_size、original_size、header_hash、credential_mode、KDF/AEAD 参数
-- **FR-05.5** 分卷元数据不得只写入第一个分卷；用户拖入任意一个分卷时，系统必须能识别 file_id 和 total_chunks，并据此扫描同目录其他分卷
-- **FR-05.6** 加密时流式读取源文件 → 按分卷大小切割 → 每个分卷作为独立 chunked AEAD 记录加密 → 顺序写出
+- **FR-05.4** 每个 split volume（分卷文件）必须包含完整的可识别头部和分卷元数据：magic、format_version、file_id、volume_index、total_volumes、volume_size、original_size、header_hash、credential_mode、KDF/AEAD 参数
+- **FR-05.5** 分卷元数据不得只写入第一个分卷；用户拖入任意一个分卷时，系统必须能识别 file_id 和 total_volumes，并据此扫描同目录其他分卷
+- **FR-05.6** 加密时流式读取源文件 → 按分卷大小切割 → 每个 split volume 内部继续使用 FR-02.6 的 AEAD chunk record 加密 → 顺序写出
 - **FR-05.7** 解密时拖入任意一个分卷（如 `.001`）：
-  - 从当前分卷读取 file_id、总分卷数、当前序号和分卷大小
+  - 从当前 split volume 读取 file_id、total_volumes、volume_index 和 volume_size
   - 扫描同目录下匹配前缀的其余分卷
   - 若缺失分卷：UI 报错"缺失分卷：video.mov.enc.003, video.mov.enc.005"
   - 若分卷完整：按序号流式合并解密 → 输出完整原文件
@@ -347,13 +351,13 @@ sec-drop/
 {
   "app": {
     "security": {
-      "csp": "default-src 'none'; img-src 'self'; style-src 'self'"
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'"
     }
   }
 }
 ```
 
-- 禁用前端远程内容加载（`default-src 'none'`）
+- 禁用前端远程内容加载（`default-src 'none'`），并显式限制脚本、样式、图片和字体只能加载本地打包资源
 - Tauri capability allowlist 只开放必要的 window、dialog、filesystem 读写权限；不启用 HTTP client、shell、notification、updater 等网络或命令执行相关 plugin
 - 构建产物签名：macOS 进行代码签名 + 公证（Notarization），Windows 进行 Authenticode 签名
 - 发布前必须通过运行期网络审计确认 Rust 后端和前端均无主动网络连接；CSP 不得被视为完整网络隔离方案
@@ -380,9 +384,9 @@ sec-drop/
         │
         ▼
 [Rust] 2. 凭证处理与密钥派生
-       - 密码模式：生成 256-bit salt，password + salt → Argon2id → master key
+       - 密码模式：生成 256-bit kdf_salt，password + kdf_salt → Argon2id → master key
        - 密钥文件模式：读取 32 bytes .key 作为 master key
-       - master key + file salt → HKDF-SHA256 → AEAD key
+       - 生成独立的 256-bit file_salt，master key + file_salt → HKDF-SHA256 → AEAD key
         │
         ▼
 [Rust] 3. 写入认证头部和加密元数据
@@ -390,9 +394,9 @@ sec-drop/
        - 文件名、文件类型、原始大小、归档标记写入 encrypted metadata
         │
         ▼
-[Rust] 4. Chunked AEAD 流式加密 (动态 chunk)
-       - 根据文件大小选择最优 chunk（16KB ~ 4MB，见 11.1 Q4 chunk 策略表）
-       - 每块: read chunk → unique nonce → encrypt with AAD → write chunk record
+[Rust] 4. Chunked AEAD 流式加密 (动态 AEAD chunk)
+       - 根据文件大小选择最优 AEAD chunk（16KB ~ 4MB，见 11.1 Q4 AEAD chunk 策略表）
+       - 每块: read AEAD chunk → unique nonce → encrypt with AAD → write AEAD chunk record
        - 通过 emit 推送进度到前端
         │
         ▼ (若启用分卷)
@@ -420,14 +424,14 @@ sec-drop/
         │
         ▼
 [Rust] 2. 密钥派生
-       - 密码模式：password + salt → Argon2id → master key
+       - 密码模式：password + kdf_salt → Argon2id → master key
        - 密钥文件模式：.key 32 bytes → master key
-       - master key + file salt → HKDF-SHA256 → AEAD key
+       - master key + file_salt → HKDF-SHA256 → AEAD key
         │
         ▼
-[Rust] 3. 认证并解密 metadata 和 chunk records
+[Rust] 3. 认证并解密 metadata 和 AEAD chunk records
        - (若分卷) 按 file_id 和序号排序
-       - 每个 chunk 先验证 AEAD tag，再写入临时文件
+       - 每个 AEAD chunk 先验证 AEAD tag，再写入临时文件
         │
         ├── 校验失败 → 返回 Err(DecryptError::WrongPassword)
         └── 校验成功 → 继续
@@ -453,9 +457,9 @@ sec-drop/
                          │
                          ▼
                     ┌─────────┐
-                    │CONFIGURE│  ← 密码输入 / 分卷配置
+                    │CONFIGURE│  ← 密码输入 / 分卷配置 / 随机密码保存确认
                     └────┬────┘
-                         │ 点击"加密"
+                         │ 点击"加密"且凭证门控通过
                          ▼
                     ┌─────────┐
                     │ENCRYPTING│ ← 进度条展示
@@ -514,7 +518,7 @@ sec-drop/
 |------|---------|---------|
 | 源文件不存在（拖入后删除） | 加密前检查文件是否存在，不存在则终止 | "文件不存在：/path/to/file" |
 | 目标路径已有同名文件 | 弹出确认对话框：覆盖 / 重命名 / 取消 | "xxx 已存在，是否覆盖？" |
-| 磁盘空间不足 | 写入前按平台能力进行可用空间预估；预估不可用或写入中失败时，终止操作并清理临时产物 | "目标磁盘空间不足（需要 X GB，可用 Y GB）" |
+| 磁盘空间不足 | 写入前尽最大努力按平台能力预估可用空间；若预估失败、不可靠或写入中收到 ENOSPC / 磁盘已满等 OS 错误，终止操作并清理临时产物 | "目标磁盘空间不足（需要 X GB，可用 Y GB）" |
 | 无写入权限 | 捕获 `PermissionDenied` 错误 | "无法写入目标路径，请检查文件夹权限" |
 | 源文件被占用（Windows 文件锁） | 捕获 OS 错误，提示用户关闭占用程序 | "文件正在被其他程序使用，请关闭后重试" |
 | 路径包含非法字符 | 加密前校验路径合法性 | "文件名包含不支持的字符" |
@@ -537,7 +541,7 @@ sec-drop/
 | 符号链接 | 默认保存符号链接条目本身，不解引用目标；若平台不支持恢复符号链接，则提示用户改为普通文本说明文件或跳过该条目 |
 | 隐藏文件（`.` 开头） | 正常包含在文件夹打包中，不过滤 |
 | `.DS_Store` / `Thumbs.db` | 文件夹打包时排除常见系统垃圾文件 |
-| 超大文件 (>100GB) | 全程流式处理，内存占用保持恒定（≤128MB，动态 chunk 最大 4MB），依赖 OS 文件缓存 |
+| 超大文件 (>100GB) | 全程流式处理，内存占用保持恒定（≤128MB，动态 AEAD chunk 最大 4MB），依赖 OS 文件缓存 |
 
 ### 7.5 用户操作边界
 
@@ -557,11 +561,11 @@ sec-drop/
 | 需求 | 规范 |
 |------|------|
 | **零知识原则** | 应用不上传、不传输、不遥测用户文件、密码、密钥或操作记录；通过 CSP、Tauri capability allowlist、禁用网络插件和运行期网络审计共同验证 |
-| **加密算法** | AES-256-GCM（默认），备选 XChaCha20-Poly1305；密钥大小 256 bits |
+| **加密算法** | v1.0 固定 AES-256-GCM；格式预留 XChaCha20-Poly1305；密钥大小 256 bits |
 | **密钥派生** | Argon2id，参数：memory = 64MB, iterations = 3, parallelism = 4 |
 | **随机数生成** | 使用 OS 级 CSPRNG（`getrandom` crate → `/dev/urandom` on Unix, `BCryptGenRandom` on Windows） |
 | **内存安全** | 密码/密钥使用后立即 zeroize 内存（`zeroize` crate）；不在日志中输出任何密钥相关信息 |
-| **认证标签** | 每个 metadata/chunk record 都必须有 16-byte authentication tag；认证通过前不得写入最终明文路径 |
+| **认证标签** | 每个 metadata record 和 AEAD chunk record 都必须有 16-byte authentication tag；认证通过前不得写入最终明文路径 |
 | **代码签名** | macOS: Apple Developer 签名 + 公证；Windows: Authenticode 签名 |
 | **依赖审计** | CI 中运行 `cargo audit`，禁止已知漏洞的依赖版本 |
 | **供应链安全** | 最小化依赖树，优先选择 RustCrypto 官方生态 crate |
@@ -633,26 +637,29 @@ test encrypt_decrypt_folder            // 多层级目录，含子文件夹
 test encrypt_decrypt_symlink           // 符号链接处理
 test wrong_password_rejected           // AEAD tag 校验失败
 test corrupted_enc_rejected            // 篡改密文 1 bit → 解密失败
-test tampered_salt_rejected            // 篡改 salt → 解密失败
+test tampered_kdf_salt_rejected        // 篡改 kdf_salt → 解密失败
+test tampered_file_salt_rejected       // 篡改 file_salt → 解密失败
 test invalid_magic_rejected            // 非 SDRP magic → 格式错误
 test tampered_header_rejected          // 篡改 header 任意字段 → 解密失败
 test tampered_metadata_rejected        // 篡改 encrypted metadata → 解密失败
 test no_partial_plaintext_on_failure   // 密码错误/篡改时目标路径无部分明文
-test unique_nonce_per_chunk            // 同一文件内 chunk nonce 不重复
+test unique_nonce_per_aead_chunk       // 同一文件内 AEAD chunk nonce 不重复
+test decrypt_to_custom_path            // 指定输出目录 → 文件正确写入
+test decrypt_to_removable_like_path    // 外置盘/可移动存储等路径 → 正常写入或给出明确 OS 错误
 ```
 
 #### 分卷往返测试
 
 ```
-test split_encrypt_decrypt_1gb         // 1GB 文件 → 2×500MB 分卷 → 合并解密
-test split_missing_chunk_error         // 删除中间分卷 → 预期报错
+test split_encrypt_decrypt_1gb         // 1GB 文件 → 2×500MB split volumes → 合并解密
+test split_missing_volume_error        // 删除中间分卷 → 预期报错
 test split_wrong_order_ok              // 乱序拖入分卷 → 自动排序 → 成功解密
-test split_single_chunk                // 文件小于分卷大小 → 仅一个分卷
+test split_single_volume               // 文件小于分卷大小 → 仅一个分卷
 test split_exact_boundary              // 文件大小 = 分卷大小整数倍 → 边界正确处理
-test split_arbitrary_chunk_drag        // 拖入 .enc.003（非首个分卷） → 自动扫描其余分卷
+test split_arbitrary_volume_drag       // 拖入 .enc.003（非首个分卷） → 自动扫描其余分卷
 test split_mixed_file_id_rejected      // 混入其他文件分卷 → 硬失败
 test split_non_contiguous_rejected     // 分卷序号不连续 → 硬失败
-test split_chunk_tamper_rejected       // 篡改单个分卷 → 解密失败且无部分明文
+test split_volume_tamper_rejected      // 篡改单个分卷 → 解密失败且无部分明文
 ```
 
 #### 密码/密钥测试
@@ -678,7 +685,7 @@ test txt_credential_format             // .txt 凭证文件内容完整
 - 加密产物无明文特征：对 `.enc` 文件运行 `ent`（熵检测），确认接近 8 bits/byte
 - 网络隔离验证：运行应用后 `lsof` / `tcpdump` 监听 60 秒，确认无外联网络连接
 - 内存残留检测：解密完成后 dump 进程内存，搜索原始明文密码和 `.key` 内容（确认已被 zeroize）
-- 格式认证验证：篡改 header、metadata、chunk_index、total_chunks、file_id、nonce 任一字段，必须导致解密失败
+- 格式认证验证：篡改 header、metadata、chunk_index、total_aead_chunks、file_id、nonce 任一字段，必须导致解密失败
 
 ---
 
@@ -693,7 +700,7 @@ test txt_credential_format             // .txt 凭证文件内容完整
 | 单文件拖拽加密 | AES-256-GCM，Argon2id 密钥派生，.enc 格式 v1 |
 | 单文件拖拽解密 | 密码输入 → 解密 → 原路输出 |
 | 密码强度检测 | zxcvbn 集成，实时强度条 |
-| 随机密码生成 | 16 位，可调长度 |
+| 随机密码生成 | 16 位，可调长度；提供复制密码和"我已保存密码"确认 gate |
 | 基础 UI | DropZone + 暗黑主题 + 进度条 |
 | macOS 构建 | .dmg 安装包 |
 | 核心往返测试 | encrypt_decrypt 所有用例通过 |
@@ -736,12 +743,12 @@ test txt_credential_format             // .txt 凭证文件内容完整
 | Q1 | 前端框架 | React vs Vue 3 vs Svelte | React（生态最成熟，TypeScript 支持最好，Tauri 官方模板首选） | 已定 |
 | Q2 | 文件夹打包算法 | tar vs zip (deflate) | tar（更简单，不引入压缩复杂度；加密后压缩无意义） | 已定 |
 | Q3 | zxcvbn 集成方式 | WASM 编译 vs 纯 Rust 移植 `zxcvbn-rs` | `zxcvbn-rs` crate（减少前端依赖，密码强度评估在 Rust 端完成） | 已定 |
-| Q4 | 加密 chunk size | 64KB vs 1MB vs 动态 | 动态 chunk（根据文件大小自适应，见下方 chunk 策略表） | 已定 |
+| Q4 | AEAD chunk size | 64KB vs 1MB vs 动态 | 动态 AEAD chunk（根据文件大小自适应，见下方 AEAD chunk 策略表） | 已定 |
 | Q5 | 是否需要文件压缩层 | 加密前先压缩 vs 直接加密 | 直接加密（密文不可压缩，压缩无意义且增加复杂度） | 已定 |
 
-**Q4 动态 chunk 策略**：根据源文件大小自动选择最优 chunk size，平衡内存占用、进度更新频率和 I/O 吞吐：
+**Q4 动态 AEAD chunk 策略**：根据源文件大小自动选择最优 AEAD chunk size，平衡内存占用、进度更新频率和 I/O 吞吐：
 
-| 文件大小 | chunk size | 理由 |
+| 文件大小 | AEAD chunk size | 理由 |
 |---------|-----------|------|
 | ≤ 1 MB | 16 KB | 小文件需要细粒度进度反馈，内存开销可忽略 |
 | 1 MB – 100 MB | 256 KB | 中等文件，进度更新 ~400 次，UI 流畅 |
@@ -771,8 +778,9 @@ test txt_credential_format             // .txt 凭证文件内容完整
 | **Argon2id** | 密钥派生函数（KDF），抗 GPU/ASIC 暴力破解，2015 年密码哈希竞赛冠军 |
 | **AES-256-GCM** | 256-bit 密钥的 AES 加密算法，GCM 模式提供加密 + 完整性校验（AEAD） |
 | **GCM tag** | AES-GCM 生成的 16 字节认证标签，解密时校验失败意味着密码错误或密文被篡改 |
-| **流式处理** | 分块读取源文件（动态大小 16KB~4MB），每块使用唯一 nonce 进行 AEAD 加密/认证，内存占用恒定，不随文件大小增长 |
+| **AEAD chunk record** | 协议层加密块，存在于单个 `.enc` 或单个 split volume 内部；默认大小 16KB~4MB，每块使用唯一 nonce 进行 AEAD 加密/认证 |
+| **流式处理** | 分块读取源文件并写入 AEAD chunk records，内存占用恒定，不随文件大小增长 |
 | **零知识 (Zero-Knowledge)** | 服务提供方（SecureDrop）不知道、不存储、不传输用户的密码或明文 |
-| **分卷 (Chunk/Split)** | 将一个加密产物写成多个固定大小的独立文件，每个分卷包含自描述头部和认证元数据；用于优化上传/重试粒度，不等同于源文件内容级增量同步 |
+| **分卷 / split volume** | 文件层输出分卷，例如 `.enc.001`、`.enc.002`；每个 split volume 包含自描述头部和认证元数据，用于优化上传/重试粒度，不等同于源文件内容级增量同步 |
 | **原路解密** | 在 `.enc` 文件所在的同一目录下输出解密产物 |
 | **tar 打包** | 将文件夹内所有文件和子目录序列化为单一字节流，保留目录结构和文件元数据 |
