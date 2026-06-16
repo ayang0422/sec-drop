@@ -10,6 +10,13 @@
 - 若 roadmap 与 PRD 冲突，必须按 PRD 执行。
 - 不要提前实现 v1.1+ 功能，除非用户明确要求。
 
+## Superpowers
+
+- 开发过程必须使用 Superpowers 技能。
+- 新功能/行为变更先用 brainstorming 或现有计划确认范围。
+- 加密、文件格式、错误处理等实现必须按 test-driven-development 推进。
+- 遇到 bug/test failure 先用 systematic-debugging；完成前用 verification-before-completion。
+
 ## Scope
 
 v0.1 MVP:
