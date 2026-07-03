@@ -1,24 +1,180 @@
+use crate::crypto::format::{write_binary_header, EncHeader, EncMetadata, CredentialMode, AeadAlg, KdfAlg};
+use crate::crypto::key::{derive_key_password, derive_aead_key};
 use crate::error::SecDropError;
+use aes_gcm::{aead::{Aead, AeadCore, KeyInit, OsRng, Payload}, Aes256Gcm};
+use aes_gcm::aead::generic_array::GenericArray;
+use rand::RngCore;
+use std::fs;
+use std::io::{Read, Write};
 
-pub struct EncryptStream;
+const CHUNK_SIZE: usize = 65536;
 
-impl EncryptStream {
-    pub fn new() -> Self {
-        Self
+pub fn encrypt_file(input_path: &str, output_path: &str, password: &str) -> Result<(), SecDropError> {
+    let mut file_id = [0u8; 32];
+    let mut file_salt = [0u8; 32];
+    OsRng.fill_bytes(&mut file_id);
+    OsRng.fill_bytes(&mut file_salt);
+
+    let (master_key, kdf_salt) = derive_key_password(password, &[0u8; 32])?;
+    let aead_key = derive_aead_key(&master_key, &file_salt)?;
+
+    let header = EncHeader {
+        file_id,
+        file_salt,
+        kdf_salt: Some(kdf_salt),
+        credential_mode: CredentialMode::Password,
+        aead_alg: AeadAlg::Aes256Gcm,
+        kdf_alg: KdfAlg::Argon2id,
+        argon2_mem_cost: Some(65536),
+        argon2_time_cost: Some(3),
+        argon2_parallelism: Some(4),
+        split_total_volumes: None,
+        split_volume_index: None,
+        split_volume_size: None,
+        created_at: "2026-07-03T00:00:00Z".to_string(),
+        header_schema_version: 1,
+    };
+
+    let header_json =
+        serde_json::to_vec(&header).map_err(|e| SecDropError::Format(format!("header: {}", e)))?;
+    let input_meta = fs::metadata(input_path)?;
+    let original_size = input_meta.len();
+    let mut input = fs::File::open(input_path)?;
+    let mut output = fs::File::create(output_path)?;
+
+    write_binary_header(&mut output, &header)?;
+
+    let metadata = EncMetadata {
+        original_filename: std::path::Path::new(input_path)
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string(),
+        original_size,
+        input_type: "file".into(),
+        is_archive: false,
+    };
+
+    let cipher = Aes256Gcm::new(GenericArray::from_slice(&aead_key));
+    let nonce0 = Aes256Gcm::generate_nonce(&mut OsRng);
+    let mut aad0 = header_json.clone();
+    aad0.extend_from_slice(&0u64.to_le_bytes());
+    aad0.extend_from_slice(&nonce0);
+    let pt0 = serde_json::to_vec(&metadata)
+        .map_err(|e| SecDropError::Format(format!("metadata: {}", e)))?;
+    let ct0 = cipher
+        .encrypt(
+            &nonce0,
+            Payload {
+                msg: &pt0,
+                aad: &aad0,
+            },
+        )
+        .map_err(|_| SecDropError::Crypto("metadata encrypt failed".into()))?;
+    output.write_all(&nonce0)?;
+    output.write_all(&ct0)?;
+
+    let mut chunk_index: u64 = 1;
+    let mut buf = vec![0u8; CHUNK_SIZE];
+    loop {
+        let n = input.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
+        let mut aad = header_json.clone();
+        aad.extend_from_slice(&chunk_index.to_le_bytes());
+        aad.extend_from_slice(&nonce);
+        let ct = cipher
+            .encrypt(
+                &nonce,
+                Payload {
+                    msg: &buf[..n],
+                    aad: &aad,
+                },
+            )
+            .map_err(|_| SecDropError::Crypto("chunk encrypt failed".into()))?;
+        output.write_all(&nonce)?;
+        output.write_all(&ct)?;
+        chunk_index += 1;
     }
-
-    pub fn encrypt_chunk(
-        &mut self,
-        plaintext: &[u8],
-        aad: &[u8],
-    ) -> Result<(Vec<u8>, Vec<u8>, Vec<u8>), SecDropError> {
-        let _ = (plaintext, aad);
-        todo!("encrypt_chunk not yet implemented")
-    }
-
-    pub fn finalize(&mut self) {}
+    output.flush()?;
+    drop(master_key);
+    drop(aead_key);
+    Ok(())
 }
 
-impl Drop for EncryptStream {
-    fn drop(&mut self) {}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn test_path(name: &str) -> String {
+        format!("/tmp/secdrop_test_{}", name)
+    }
+
+    fn cleanup(path: &str) {
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn test_encrypt_1kb_file() {
+        let input = test_path("enc_1kb_in");
+        let output = test_path("enc_1kb_out");
+        cleanup(&input);
+        cleanup(&output);
+
+        let data = vec![0xABu8; 1024];
+        fs::write(&input, &data).unwrap();
+
+        encrypt_file(&input, &output, "test-password").unwrap();
+
+        let out_meta = fs::metadata(&output).unwrap();
+        assert!(out_meta.len() > 1024);
+
+        let mut magic = [0u8; 4];
+        let mut f = fs::File::open(&output).unwrap();
+        f.read_exact(&mut magic).unwrap();
+        assert_eq!(&magic, b"SDRP");
+
+        cleanup(&input);
+        cleanup(&output);
+    }
+
+    #[test]
+    fn test_encrypt_empty_file() {
+        let input = test_path("enc_empty_in");
+        let output = test_path("enc_empty_out");
+        cleanup(&input);
+        cleanup(&output);
+
+        fs::write(&input, b"").unwrap();
+
+        encrypt_file(&input, &output, "test-password").unwrap();
+
+        let out_meta = fs::metadata(&output).unwrap();
+        assert!(out_meta.len() > 10);
+
+        cleanup(&input);
+        cleanup(&output);
+    }
+
+    #[test]
+    fn test_encrypt_64kb_boundary() {
+        let input = test_path("enc_64kb_in");
+        let output = test_path("enc_64kb_out");
+        cleanup(&input);
+        cleanup(&output);
+
+        let data = vec![0xCDu8; CHUNK_SIZE];
+        fs::write(&input, &data).unwrap();
+
+        encrypt_file(&input, &output, "test-password").unwrap();
+
+        let out_meta = fs::metadata(&output).unwrap();
+        assert!(out_meta.len() > CHUNK_SIZE as u64);
+
+        cleanup(&input);
+        cleanup(&output);
+    }
 }
