@@ -18,8 +18,7 @@
         "minWidth": 600,
         "minHeight": 400,
         "resizable": true,
-        "decorations": true,
-        "titleBarStyle": "overlay"
+        "decorations": true
       }
     ],
     "security": {
