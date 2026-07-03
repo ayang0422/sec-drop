@@ -24,12 +24,13 @@ body {
   min-height: 100vh;
 }
 
-/* ── Title Bar ── */
+/* ── Title Bar (overlay mode — traffic lights float on left) ── */
 .titlebar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: var(--space-sm) var(--space-md);
+  padding-left: 80px;  /* leave room for macOS traffic lights */
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border-default);
   min-height: 40px;

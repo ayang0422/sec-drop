@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { getCurrentWindow } from '@tauri-apps/api/window';
+
 import { DropZone } from './components/DropZone';
 import { PasswordInput } from './components/PasswordInput';
 import { ProgressBar } from './components/ProgressBar';
@@ -161,12 +161,10 @@ function App() {
       <div className="titlebar" data-tauri-drag-region>
         <div className="titlebar-left">
           <div className="titlebar-logo">🔒</div>
-          <span className="titlebar-title">SecureDrop</span>
         </div>
         <div className="titlebar-right">
           <button className="titlebar-btn" title="帮助">?</button>
           <button className="titlebar-btn" title="切换主题">🌙</button>
-          <button className="titlebar-btn" title="关闭" onClick={() => getCurrentWindow().close()}>✕</button>
         </div>
       </div>
 
