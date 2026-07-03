@@ -6,8 +6,9 @@ use aes_gcm::aead::generic_array::GenericArray;
 use rand::RngCore;
 use std::fs;
 use std::io::{Read, Write};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-const CHUNK_SIZE: usize = 65536;
+pub const CHUNK_SIZE: usize = 65536;
 
 pub fn encrypt_file(input_path: &str, output_path: &str, password: &str) -> Result<(), SecDropError> {
     let mut file_id = [0u8; 32];
@@ -18,6 +19,9 @@ pub fn encrypt_file(input_path: &str, output_path: &str, password: &str) -> Resu
     let (master_key, kdf_salt) = derive_key_password(password, &[0u8; 32])?;
     let aead_key = derive_aead_key(&master_key, &file_salt)?;
 
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
     let header = EncHeader {
         file_id,
         file_salt,
@@ -25,13 +29,13 @@ pub fn encrypt_file(input_path: &str, output_path: &str, password: &str) -> Resu
         credential_mode: CredentialMode::Password,
         aead_alg: AeadAlg::Aes256Gcm,
         kdf_alg: KdfAlg::Argon2id,
-        argon2_mem_cost: Some(65536),
-        argon2_time_cost: Some(3),
-        argon2_parallelism: Some(4),
+        argon2_mem_cost: Some(19456),
+        argon2_time_cost: Some(2),
+        argon2_parallelism: Some(1),
         split_total_volumes: None,
         split_volume_index: None,
         split_volume_size: None,
-        created_at: "2026-07-03T00:00:00Z".to_string(),
+        created_at: format!("{}", ts.as_secs()),
         header_schema_version: 1,
     };
 

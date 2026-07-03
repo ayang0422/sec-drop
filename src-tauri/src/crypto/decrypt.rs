@@ -1,4 +1,5 @@
-use crate::crypto::format::{read_binary_header, EncMetadata, CredentialMode};
+use crate::crypto::encrypt::CHUNK_SIZE;
+use crate::crypto::format::{read_binary_header, CredentialMode};
 use crate::crypto::key::{derive_key_password, derive_aead_key};
 use crate::error::SecDropError;
 use aes_gcm::{
@@ -11,16 +12,7 @@ use std::io::{Read, Write};
 
 pub fn decrypt_file(input_path: &str, output_path: &str, password: &str) -> Result<(), SecDropError> {
     let mut input = fs::File::open(input_path)?;
-    let header = read_binary_header(&mut input)?;
-
-    // Re-read header JSON bytes from file for exact AAD construction
-    let mut f = fs::File::open(input_path)?;
-    let mut prefix = [0u8; 10];
-    f.read_exact(&mut prefix)?;
-    let header_len = u16::from_le_bytes([prefix[8], prefix[9]]) as usize;
-    let mut header_json = vec![0u8; header_len];
-    f.read_exact(&mut header_json)?;
-    drop(f);
+    let (header, header_json) = read_binary_header(&mut input)?;
 
     if header.credential_mode != CredentialMode::Password {
         return Err(SecDropError::Format("unsupported credential mode".into()));
@@ -46,8 +38,11 @@ pub fn decrypt_file(input_path: &str, output_path: &str, password: &str) -> Resu
     aad0.extend_from_slice(&nonce_buf);
 
     // Scan metadata record: try decrypting at various lengths until valid JSON
-    let mut metadata: Option<EncMetadata> = None;
-    let mut data_start: usize = 0;
+    struct ScanResult {
+        metadata: crate::crypto::format::EncMetadata,
+        data_start: usize,
+    }
+    let mut scan: Option<ScanResult> = None;
     let max_guess = 4096.min(remaining.len());
     for guess_len in 16..=max_guess {
         let ct0 = &remaining[..guess_len];
@@ -58,57 +53,81 @@ pub fn decrypt_file(input_path: &str, output_path: &str, password: &str) -> Resu
                 aad: &aad0,
             },
         ) {
-            if let Ok(md) = serde_json::from_slice::<EncMetadata>(&pt) {
-                metadata = Some(md);
-                data_start = guess_len;
+            if let Ok(md) = serde_json::from_slice::<crate::crypto::format::EncMetadata>(&pt) {
+                scan = Some(ScanResult { metadata: md, data_start: guess_len });
                 break;
             }
         }
     }
-    let _metadata = metadata.ok_or(SecDropError::WrongPassword)?;
+    let scan = scan.ok_or(SecDropError::WrongPassword)?;
+    let _metadata = scan.metadata;
+    let mut offset = scan.data_start;
 
     let temp_path = format!("{}.tmp", output_path);
-    let mut output = fs::File::create(&temp_path)?;
-    let mut offset = data_start;
-    let mut chunk_index: u64 = 1;
+    let result = (|| -> Result<(), SecDropError> {
+        let mut output = fs::File::create(&temp_path)?;
+        let mut chunk_index: u64 = 1;
+        let mut decoded_bytes: u64 = 0;
 
-    while offset + 12 + 16 <= remaining.len() {
-        let mut nonce_bytes = [0u8; 12];
-        nonce_bytes.copy_from_slice(&remaining[offset..offset + 12]);
-        offset += 12;
-        let ct = &remaining[offset..];
+        while offset + 12 + 16 <= remaining.len() {
+            let mut nonce_bytes = [0u8; 12];
+            nonce_bytes.copy_from_slice(&remaining[offset..offset + 12]);
+            offset += 12;
 
-        let mut aad = header_json.clone();
-        aad.extend_from_slice(&chunk_index.to_le_bytes());
-        aad.extend_from_slice(&nonce_bytes);
-
-        match cipher.decrypt(
-            Nonce::from_slice(&nonce_bytes),
-            Payload {
-                msg: ct,
-                aad: &aad,
-            },
-        ) {
-            Ok(pt) => {
-                output.write_all(&pt)?;
-                offset += pt.len() + 16;
-                chunk_index += 1;
+            let expected_pt_len = std::cmp::min(
+                CHUNK_SIZE as u64,
+                _metadata.original_size - decoded_bytes,
+            ) as usize;
+            let ct_end = offset + expected_pt_len + 16;
+            if ct_end > remaining.len() {
+                return Err(SecDropError::Format("chunk truncated".into()));
             }
-            Err(_) => {
-                let _ = fs::remove_file(&temp_path);
-                return Err(SecDropError::WrongPassword);
+            let ct = &remaining[offset..ct_end];
+
+            let mut aad = header_json.clone();
+            aad.extend_from_slice(&chunk_index.to_le_bytes());
+            aad.extend_from_slice(&nonce_bytes);
+
+            match cipher.decrypt(
+                Nonce::from_slice(&nonce_bytes),
+                Payload {
+                    msg: ct,
+                    aad: &aad,
+                },
+            ) {
+                Ok(pt) => {
+                    output.write_all(&pt)?;
+                    decoded_bytes += pt.len() as u64;
+                    offset = ct_end;
+                    chunk_index += 1;
+                }
+                Err(_) => {
+                    return Err(SecDropError::WrongPassword);
+                }
+            }
+            if offset >= remaining.len() {
+                break;
             }
         }
-        if offset >= remaining.len() {
-            break;
+
+        if decoded_bytes != _metadata.original_size {
+            return Err(SecDropError::Format(format!(
+                "size mismatch: decoded {} != original {}",
+                decoded_bytes, _metadata.original_size
+            )));
         }
+
+        output.flush()?;
+        drop(output);
+        drop(master_key);
+        drop(aead_key);
+        fs::rename(&temp_path, output_path)?;
+        Ok(())
+    })();
+    if let Err(e) = result {
+        let _ = fs::remove_file(&temp_path);
+        return Err(e);
     }
-
-    output.flush()?;
-    drop(output);
-    drop(master_key);
-    drop(aead_key);
-    fs::rename(&temp_path, output_path)?;
     Ok(())
 }
 
@@ -137,6 +156,29 @@ mod tests {
 
         let data = b"Hello SecureDrop! This is a test file for roundtrip encryption and decryption.";
         fs::write(&input, data).unwrap();
+
+        encrypt_file(&input, &enc, "test-password").unwrap();
+        decrypt_file(&enc, &output, "test-password").unwrap();
+
+        let decrypted = fs::read(&output).unwrap();
+        assert_eq!(decrypted, data);
+
+        cleanup(&input);
+        cleanup(&enc);
+        cleanup(&output);
+    }
+
+    #[test]
+    fn test_decrypt_roundtrip_128kb() {
+        let input = test_path("dec_roundtrip128_in");
+        let enc = test_path("dec_roundtrip128_enc");
+        let output = test_path("dec_roundtrip128_out");
+        cleanup(&input);
+        cleanup(&enc);
+        cleanup(&output);
+
+        let data = vec![0xBBu8; 131072];
+        fs::write(&input, &data).unwrap();
 
         encrypt_file(&input, &enc, "test-password").unwrap();
         decrypt_file(&enc, &output, "test-password").unwrap();

@@ -23,8 +23,10 @@ export const PasswordInput: React.FC = () => {
 
   const generate = () => {
     const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*()-_=+';
+    const array = new Uint32Array(20);
+    window.crypto.getRandomValues(array);
     let pw = '';
-    for (let i = 0; i < 20; i++) pw += chars[Math.floor(Math.random() * chars.length)];
+    for (let i = 0; i < 20; i++) pw += chars[array[i] % chars.length];
     updateStrength(pw);
   };
 
