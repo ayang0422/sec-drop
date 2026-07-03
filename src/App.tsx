@@ -57,11 +57,14 @@ function App() {
 
       case 'configure':
         return (
-          <div className="configure-view">
-            <div className="file-card">
-              <div className="file-card-icon">📄</div>
-              <div className="file-card-name">{file?.name}</div>
-              <div className="file-card-size">{file ? `${(file.size / 1024 / 1024).toFixed(1)} MB` : ''}</div>
+          <div className="view-container">
+            <div className="filecard">
+              <div className="filecard-icon" style={{ color: 'var(--accent-info)' }}>📄</div>
+              <div className="filecard-info">
+                <div className="filecard-name">{file?.name}</div>
+                <div className="filecard-meta">{file ? `${(file.size / 1024 / 1024).toFixed(1)} MB` : ''}</div>
+              </div>
+              <button className="filecard-remove" onClick={reset}>✕</button>
             </div>
             <PasswordInput />
             <SplitConfig
@@ -72,75 +75,79 @@ function App() {
             />
             <div className="button-row" style={{ marginTop: 'var(--space-md)' }}>
               <button className="btn btn-primary" onClick={startEncrypt} disabled={!canEncrypt}>
-                🔒 开始加密
+                🔒 加密
               </button>
-              <button className="btn btn-secondary" onClick={reset}>取消</button>
             </div>
           </div>
         );
 
       case 'encrypting':
         return (
-          <div className="progress-view">
-            <div className="file-card">
-              <div className="file-card-icon">📄</div>
-              <div className="file-card-name">{file?.name}</div>
+          <div className="view-container">
+            <div className="filecard">
+              <div className="filecard-icon" style={{ color: 'var(--accent-info)' }}>📄</div>
+              <div className="filecard-info">
+                <div className="filecard-name">{file?.name}</div>
+                <div className="filecard-meta">正在加密...</div>
+              </div>
             </div>
             <ProgressBar
               percent={progress?.percent ?? 0}
               speedMbps={progress?.speedMbps ?? 0}
               etaSecs={progress?.etaSecs ?? 0}
-              label="正在加密..."
             />
-            <div className="button-row" style={{ marginTop: 'var(--space-md)' }}>
-              <button className="btn btn-secondary" onClick={reset}>取消</button>
-            </div>
+            <div className="progress-label">AES-256-GCM · Argon2id · Chunked AEAD</div>
+            <button className="btn btn-danger" style={{ marginTop: 'var(--space-md)' }} onClick={reset}>取消</button>
           </div>
         );
 
       case 'unlock':
         return (
-          <div className="unlock-view">
-            <div className="file-card">
-              <div className="file-card-icon">🔐</div>
-              <div className="file-card-name">{file?.name}</div>
+          <div className="view-container">
+            <div className="mode-badge">🔓 解密模式</div>
+            <div className="filecard">
+              <div className="filecard-icon" style={{ color: 'var(--accent-primary)' }}>🔐</div>
+              <div className="filecard-info">
+                <div className="filecard-name">{file?.name}</div>
+                <div className="filecard-meta">AES-256-GCM · 密码模式</div>
+              </div>
+              <button className="filecard-remove" onClick={reset}>✕</button>
             </div>
             <PasswordInput />
             <div className="button-row" style={{ marginTop: 'var(--space-md)' }}>
-              <button className="btn btn-primary" onClick={() => startDecrypt()} disabled={!file}>
-                🔓 开始解密
+              <button className="btn btn-primary btn-large" onClick={() => startDecrypt()}>
+                🔓 原路解密
               </button>
-              <button className="btn btn-secondary" onClick={reset}>取消</button>
             </div>
           </div>
         );
 
       case 'decrypting':
         return (
-          <div className="progress-view">
-            <div className="file-card">
-              <div className="file-card-icon">🔐</div>
-              <div className="file-card-name">{file?.name}</div>
+          <div className="view-container">
+            <div className="filecard">
+              <div className="filecard-icon" style={{ color: 'var(--accent-primary)' }}>🔐</div>
+              <div className="filecard-info">
+                <div className="filecard-name">{file?.name}</div>
+                <div className="filecard-meta">正在解密...</div>
+              </div>
             </div>
             <ProgressBar
               percent={progress?.percent ?? 0}
               speedMbps={progress?.speedMbps ?? 0}
               etaSecs={progress?.etaSecs ?? 0}
-              label="正在解密..."
             />
-            <div className="button-row" style={{ marginTop: 'var(--space-md)' }}>
-              <button className="btn btn-secondary" onClick={reset}>取消</button>
-            </div>
+            <button className="btn btn-danger" style={{ marginTop: 'var(--space-md)' }} onClick={reset}>取消</button>
           </div>
         );
 
       case 'result':
         return (
-          <div className="result-view">
-            <div className="result-icon">✅</div>
+          <div className="view-container">
+            <div className="result-icon success">✓</div>
             <div className="result-title">操作完成</div>
             <div className="result-subtitle">{file?.name}</div>
-            <div className="button-row" style={{ marginTop: 'var(--space-md)' }}>
+            <div className="button-row" style={{ marginTop: 'var(--space-lg)' }}>
               <button className="btn btn-primary" onClick={reset}>继续</button>
             </div>
           </div>
@@ -150,7 +157,7 @@ function App() {
 
   return (
     <div className="app-window">
-      <div className="titlebar">
+      <div className="titlebar" data-tauri-drag-region>
         <div className="titlebar-left">
           <div className="titlebar-logo">🔒</div>
           <span className="titlebar-title">SecureDrop</span>
