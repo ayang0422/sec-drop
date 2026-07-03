@@ -1,7 +1,11 @@
 import React, { useState } from 'react';
 import { useAppStore } from '../store/app';
 
-export const PasswordInput: React.FC = () => {
+interface PasswordInputProps {
+  mode: 'encrypt' | 'decrypt';
+}
+
+export const PasswordInput: React.FC<PasswordInputProps> = ({ mode }) => {
   const password = useAppStore((s) => s.password);
   const score = useAppStore((s) => s.passwordScore);
   const saved = useAppStore((s) => s.passwordSaved);
@@ -32,6 +36,7 @@ export const PasswordInput: React.FC = () => {
 
   const copy = () => { navigator.clipboard.writeText(password); };
 
+  const isEncrypt = mode === 'encrypt';
   const labels = ['', '弱', '弱', '中等', '强', '强'];
   const colors = ['', 'var(--accent-danger)', 'var(--accent-danger)', 'var(--accent-warning)', 'var(--accent-primary)', 'var(--accent-primary)'];
 
@@ -39,10 +44,11 @@ export const PasswordInput: React.FC = () => {
     <div className="password-section">
       <div className="password-wrapper">
         <input type={show ? 'text' : 'password'} className="password-input" value={password}
-          onChange={(e) => updateStrength(e.target.value)} placeholder="输入加密密码..." />
+          onChange={(e) => updateStrength(e.target.value)}
+          placeholder={isEncrypt ? '输入加密密码...' : '输入解密密码...'} />
         <button className="password-toggle" onClick={() => setShow(!show)}>{show ? '🙈' : '👁'}</button>
       </div>
-      {password.length > 0 && (
+      {isEncrypt && password.length > 0 && (
         <>
           <div className="strength-meter">
             {[0, 1, 2, 3].map((i) => (
@@ -55,16 +61,20 @@ export const PasswordInput: React.FC = () => {
           </div>
         </>
       )}
-      <div className="button-row" style={{ marginTop: 'var(--space-sm)' }}>
-        <button className="btn btn-secondary" onClick={generate}>🎲 生成随机密码</button>
-        <button className="btn btn-secondary" onClick={copy} disabled={!password}>📋 复制密码</button>
-      </div>
-      <div className="gate-section" style={{ marginTop: 'var(--space-md)' }}>
-        <label className="checkbox-row">
-          <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} />
-          <span>我已保存密码</span>
-        </label>
-      </div>
+      {isEncrypt && (
+        <>
+          <div className="button-row" style={{ marginTop: 'var(--space-sm)' }}>
+            <button className="btn btn-secondary" onClick={generate}>🎲 生成随机密码</button>
+            <button className="btn btn-secondary" onClick={copy} disabled={!password}>📋 复制密码</button>
+          </div>
+          <div className="gate-section" style={{ marginTop: 'var(--space-md)' }}>
+            <label className="checkbox-row">
+              <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} />
+              <span>我已保存密码</span>
+            </label>
+          </div>
+        </>
+      )}
     </div>
   );
 };

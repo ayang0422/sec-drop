@@ -12,7 +12,7 @@ export const DropZone: React.FC = () => {
       <div className="dropzone-icon">📁</div>
       <div className="dropzone-title">{file ? file.name : '拖入文件或文件夹开始加密'}</div>
       <div className="dropzone-subtitle">{file ? `${(file.size / 1024 / 1024).toFixed(1)} MB` : '支持任意文件类型和大小'}</div>
-      <div className="dropzone-hint">🔒 端到端加密 · 零知识架构 · 完全本地运行</div>
+      <div className="dropzone-hint">端到端加密 · 零知识架构 · 完全本地运行</div>
     </div>
   );
 };
