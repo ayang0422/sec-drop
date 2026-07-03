@@ -145,14 +145,6 @@ body {
   -webkit-app-region: no-drag;
 }
 
-.titlebar-logo {
-  width: 18px; height: 18px;
-  background: var(--accent-primary);
-  border-radius: var(--radius-sm);
-  display: flex; align-items: center; justify-content: center;
-  font-size: 10px; font-weight: 700; color: #fff;
-}
-
 .titlebar-title {
   font-size: 13px;
   font-weight: 600;
@@ -203,6 +195,29 @@ body {
 }
 
 .view.active { display: flex; }
+
+.view-configure-layout {
+  justify-content: flex-start;
+  padding: var(--space-lg) var(--space-2xl);
+  overflow-y: auto;
+}
+
+.configure-scroll {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-xs) 0 var(--space-lg);
+}
+
+.configure-action {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  margin-top: var(--space-xs);
+  flex-shrink: 0;
+}
 
 /* ============================================================
    DROP ZONE
@@ -277,6 +292,14 @@ body {
   min-width: 480px;
   box-shadow: var(--shadow-card);
   margin-bottom: var(--space-lg);
+}
+
+.view-configure-layout .filecard {
+  margin-bottom: var(--space-sm);
+}
+
+.view-configure-layout .password-section {
+  gap: var(--space-sm);
 }
 
 .filecard-icon {
@@ -473,13 +496,52 @@ body {
 .split-config {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
   width: 100%;
   max-width: 400px;
-  padding: var(--space-md);
+  padding: 0;
   background: var(--bg-secondary);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.advanced-settings-toggle {
+  width: 100%;
+  min-height: 44px;
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: 0 var(--space-md);
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.advanced-settings-toggle:hover { background: var(--bg-tertiary); }
+
+.advanced-settings-summary {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.advanced-settings-chevron {
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.advanced-settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: 0 var(--space-md) var(--space-md);
 }
 
 .split-toggle {
@@ -535,38 +597,33 @@ body {
   background: #fff;
 }
 
-.split-options {
-  display: flex;
-  gap: var(--space-sm);
-  align-items: center;
+.split-size-options {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-xs);
 }
 
-.split-select {
-  height: 36px;
-  padding: 0 var(--space-md);
-  background: var(--bg-tertiary);
+.split-size-option {
+  height: 32px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
-  color: var(--text-primary);
-  font-size: 13px;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
   font-family: inherit;
   cursor: pointer;
-  outline: none;
 }
 
-.split-select:focus { border-color: var(--accent-info); }
-
-.split-custom {
-  height: 36px;
-  width: 100px;
-  padding: 0 var(--space-sm);
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
+.split-size-option:hover {
   color: var(--text-primary);
-  font-size: 13px;
-  font-family: inherit;
-  outline: none;
+  border-color: var(--accent-info);
+}
+
+.split-size-option.active {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: #fff;
 }
 
 .split-hint {
@@ -732,44 +789,6 @@ body {
   margin-bottom: var(--space-lg);
 }
 
-.keyfile-drop {
-  width: 100%;
-  max-width: 400px;
-  padding: var(--space-lg);
-  border: 1px dashed var(--border-default);
-  border-radius: var(--radius-md);
-  text-align: center;
-  font-size: 13px;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: border-color 0.2s, background 0.2s;
-  margin-top: var(--space-md);
-}
-
-.keyfile-drop:hover {
-  border-color: var(--accent-info);
-  background: var(--bg-secondary);
-}
-
-.divider {
-  width: 100%;
-  max-width: 400px;
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  margin: var(--space-md) 0;
-}
-
-.divider-line {
-  flex: 1; height: 1px; background: var(--border-default);
-}
-
-.divider-text {
-  font-size: 12px; color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
 /* ============================================================
    CHECKBOX GATE
    ============================================================ */
@@ -871,10 +890,7 @@ body {
 
   <!-- ── Title Bar ── -->
   <div class="titlebar">
-    <div class="titlebar-left">
-      <div class="titlebar-logo">🔒</div>
-      <span class="titlebar-title">SecureDrop</span>
-    </div>
+    <div class="titlebar-left"></div>
     <div class="titlebar-right">
       <button class="titlebar-btn" id="helpBtn" title="帮助">?</button>
       <button class="titlebar-btn" id="themeBtn" title="切换主题">🌙</button>
@@ -890,13 +906,13 @@ body {
         <div class="dropzone-icon">📁</div>
         <div class="dropzone-title">拖入文件或文件夹开始加密</div>
         <div class="dropzone-subtitle">支持任意文件类型和大小</div>
-        <div class="dropzone-hint">🔒 端到端加密 · 零知识架构 · 完全本地运行</div>
+        <div class="dropzone-hint">端到端加密 · 零知识架构 · 完全本地运行</div>
       </div>
       <div class="drag-indicator">💡 点击上方区域模拟拖入文件</div>
     </div>
 
     <!-- ── VIEW 2: CONFIGURE (Password Mode) ── -->
-    <div class="view" id="view-configure">
+    <div class="view view-configure-layout" id="view-configure">
       <div class="filecard" id="configFileCard">
         <div class="filecard-icon file">🎬</div>
         <div class="filecard-info">
@@ -906,66 +922,67 @@ body {
         <button class="filecard-remove" onclick="transitionTo('idle')" title="移除">✕</button>
       </div>
 
-      <div class="password-section">
-        <div class="password-wrapper">
-          <input type="password" class="password-input" id="passwordInput"
-                 placeholder="输入加密密码..." oninput="updateStrength()">
-          <button class="password-toggle" id="passwordToggle" onclick="togglePassword()">👁</button>
+      <div class="configure-scroll">
+        <div class="password-section">
+          <div class="password-wrapper">
+            <input type="password" class="password-input" id="passwordInput"
+                   placeholder="输入加密密码..." oninput="updateStrength()">
+            <button class="password-toggle" id="passwordToggle" onclick="togglePassword()">👁</button>
+          </div>
+          <div class="strength-meter" id="strengthMeter" style="display:none;">
+            <div class="strength-segment"></div>
+            <div class="strength-segment"></div>
+            <div class="strength-segment"></div>
+            <div class="strength-segment"></div>
+          </div>
+          <div class="strength-label" id="strengthLabel"></div>
         </div>
-        <div class="strength-meter" id="strengthMeter">
-          <div class="strength-segment"></div>
-          <div class="strength-segment"></div>
-          <div class="strength-segment"></div>
-          <div class="strength-segment"></div>
+
+        <div class="button-row" style="margin-top: var(--space-sm);">
+          <button class="btn btn-secondary" onclick="generatePassword()">🎲 生成随机密码</button>
+          <button class="btn btn-secondary" id="copyBtn" onclick="copyPassword()" disabled>📋 复制密码</button>
         </div>
-        <div class="strength-label" id="strengthLabel"></div>
-      </div>
 
-      <div class="button-row" style="margin-top: var(--space-sm);">
-        <button class="btn btn-secondary" onclick="generatePassword()">🎲 生成随机密码</button>
-        <button class="btn btn-secondary" id="copyBtn" onclick="copyPassword()" disabled>📋 复制密码</button>
-      </div>
-
-      <!-- Credential Gate -->
-      <div class="gate-section" style="margin-top: var(--space-md);">
-        <label class="checkbox-row">
-          <input type="checkbox" id="savedCheck" onchange="updateEncryptButton()">
-          <span>我已保存密码</span>
-        </label>
-        <div class="button-row" style="margin-top: var(--space-xs);">
-          <button class="btn btn-secondary" onclick="showToast('success','video_credentials.txt 已导出到桌面')">📄 导出 .txt 凭证</button>
-          <button class="btn btn-secondary" onclick="showToast('success','video.key 已导出（32 bytes 随机密钥）')">🔑 导出 .key 密钥文件</button>
-        </div>
-      </div>
-
-      <!-- Split Config -->
-      <div class="split-config" style="margin-top: var(--space-md);">
-        <div class="split-toggle">
-          <span class="split-toggle-label">☁️ 启用云同步分卷优化</span>
-          <label class="toggle-switch">
-            <input type="checkbox" id="splitToggle" onchange="toggleSplitOptions()">
-            <span class="toggle-slider"></span>
+        <!-- Credential Gate -->
+        <div class="gate-section" style="margin-top: var(--space-md);">
+          <label class="checkbox-row">
+            <input type="checkbox" id="savedCheck" onchange="updateEncryptButton()">
+            <span>我已保存密码</span>
           </label>
         </div>
-        <div class="split-options" id="splitOptions" style="display: none;">
-          <select class="split-select" id="splitSize">
-            <option value="500">500 MB</option>
-            <option value="1000" selected>1 GB</option>
-            <option value="2000">2 GB</option>
-            <option value="custom">自定义</option>
-          </select>
-          <input type="number" class="split-custom" id="splitCustom"
-                 placeholder="MB" style="display:none;" min="1" max="102400">
-        </div>
-        <div class="split-hint">
-          💡 分卷可降低云盘上传失败后的重试粒度。不保证源文件局部修改后只重传对应分卷。
-        </div>
-      </div>
 
-      <!-- Encrypt Button -->
-      <div style="margin-top: var(--space-lg);">
-        <button class="btn btn-primary btn-large" id="encryptBtn" disabled
-                onclick="startEncrypt()">🔒 加密</button>
+        <!-- Split Config -->
+        <div class="split-config" style="margin-top: var(--space-md);">
+          <button class="advanced-settings-toggle" type="button" id="advancedToggle"
+                  aria-expanded="false" onclick="toggleAdvancedSettings()">
+            <span>高级设置</span>
+            <span class="advanced-settings-summary" id="advancedSummary">可选</span>
+            <span class="advanced-settings-chevron" id="advancedChevron">⌄</span>
+          </button>
+          <div class="advanced-settings-panel" id="advancedPanel" style="display:none;">
+            <div class="split-toggle">
+              <span class="split-toggle-label">云同步分卷优化</span>
+              <label class="toggle-switch">
+                <input type="checkbox" id="splitToggle" onchange="toggleSplitOptions()">
+                <span class="toggle-slider"></span>
+              </label>
+            </div>
+            <div class="split-size-options" id="splitOptions" style="display:none;">
+              <button class="split-size-option" data-size="500" onclick="selectSplitSize(500)">500 MB</button>
+              <button class="split-size-option active" data-size="1000" onclick="selectSplitSize(1000)">1 GB</button>
+              <button class="split-size-option" data-size="2000" onclick="selectSplitSize(2000)">2 GB</button>
+            </div>
+            <div class="split-hint">
+              降低上传失败后的重试粒度，不承诺局部修改只重传对应分卷。
+            </div>
+          </div>
+        </div>
+
+        <!-- Encrypt Button -->
+        <div class="configure-action">
+          <button class="btn btn-primary btn-large" id="encryptBtn" disabled
+                  onclick="startEncrypt()">🔒 加密</button>
+        </div>
       </div>
     </div>
 
@@ -1046,18 +1063,7 @@ body {
 
       <div class="button-row" style="margin-top: var(--space-sm);">
         <button class="btn btn-primary btn-large" onclick="startDecrypt()">🔓 原路解密</button>
-        <button class="btn btn-secondary btn-large" onclick="decryptToCustom()">📁 解密到...</button>
-      </div>
-
-      <div class="divider">
-        <div class="divider-line"></div>
-        <span class="divider-text">或</span>
-        <div class="divider-line"></div>
-      </div>
-
-      <div class="keyfile-drop" onclick="simulateKeyFileDrop()">
-        🔑 拖入 .key 密钥文件免密码解密<br>
-        <span style="font-size:11px;color:var(--text-muted);">点击此处模拟拖入 .key 文件</span>
+        <button class="btn btn-secondary btn-large" onclick="transitionTo('idle')">放弃解密</button>
       </div>
     </div>
 
@@ -1124,10 +1130,8 @@ body {
     <span class="flow-label">🔀 Demo 流程:</span>
     <button class="flow-btn" onclick="demoFlow('encrypt-password')">Flow 1: 密码加密</button>
     <button class="flow-btn" onclick="demoFlow('decrypt-password')">Flow 2: 密码解密</button>
-    <button class="flow-btn" onclick="demoFlow('decrypt-keyfile')">Flow 3: 密钥文件解密</button>
-    <button class="flow-btn" onclick="demoFlow('decrypt-custom')">Flow 4: 解密到指定位置</button>
-    <button class="flow-btn" onclick="demoFlow('folder-encrypt')">Flow 5: 文件夹加密</button>
-    <button class="flow-btn" onclick="demoFlow('split-encrypt')">Flow 6: 分卷加密</button>
+    <button class="flow-btn" onclick="demoFlow('folder-encrypt')">Flow 3: 文件夹加密</button>
+    <button class="flow-btn" onclick="demoFlow('split-encrypt')">Flow 4: 分卷加密</button>
     <button class="flow-btn" onclick="showErrorDemo()" style="border-color: var(--accent-danger);">⚠ 错误状态</button>
   </div>
 
@@ -1144,6 +1148,7 @@ const state = {
   credentialMode: 'password', // 'password' | 'keyfile'
   splitEnabled: false,
   splitSize: 1000,
+  advancedExpanded: false,
   password: '',
   isFolder: false,
   theme: 'dark',
@@ -1173,10 +1178,15 @@ function transitionTo(viewName, fileType) {
 
   // Reset encrypt button
   if (viewName === 'configure') {
+    document.querySelector('.configure-scroll').scrollTop = 0;
     updateEncryptButton();
     document.getElementById('passwordInput').value = '';
     document.getElementById('savedCheck').checked = false;
+    document.getElementById('splitToggle').checked = false;
+    state.splitEnabled = false;
     updateStrength();
+    setAdvancedSettingsExpanded(fileType === 'file' || fileType === 'folder');
+    toggleSplitOptions();
   }
 
   // Clear toasts
@@ -1217,14 +1227,18 @@ function updateStrength() {
 
   label.className = 'strength-label';
   if (password.length === 0) {
+    document.getElementById('strengthMeter').style.display = 'none';
     label.textContent = '';
   } else if (score <= 1) {
+    document.getElementById('strengthMeter').style.display = 'flex';
     label.classList.add('weak');
     label.textContent = '弱 — 此密码可被快速破解，不建议使用';
   } else if (score <= 2) {
+    document.getElementById('strengthMeter').style.display = 'flex';
     label.classList.add('medium');
     label.textContent = '中等 — 建议使用更复杂的密码';
   } else {
+    document.getElementById('strengthMeter').style.display = 'flex';
     label.classList.add('strong');
     label.textContent = '强 — 密码强度良好';
   }
@@ -1277,28 +1291,42 @@ function updateEncryptButton() {
   const hasPassword = document.getElementById('passwordInput').value.length > 0;
   const isSaved = document.getElementById('savedCheck').checked;
   const isStrong = state.password.length >= 8;
-  document.getElementById('encryptBtn').disabled = !(hasPassword && (isSaved || isStrong));
+  document.getElementById('encryptBtn').disabled = !(hasPassword && isStrong && isSaved);
 }
 
 // ============================================================
 // SPLIT CONFIG
 // ============================================================
 
-function toggleSplitOptions() {
-  const enabled = document.getElementById('splitToggle').checked;
-  state.splitEnabled = enabled;
-  document.getElementById('splitOptions').style.display = enabled ? 'flex' : 'none';
+function setAdvancedSettingsExpanded(expanded) {
+  state.advancedExpanded = expanded;
+  document.getElementById('advancedPanel').style.display = expanded ? 'flex' : 'none';
+  document.getElementById('advancedToggle').setAttribute('aria-expanded', expanded ? 'true' : 'false');
+  document.getElementById('advancedChevron').textContent = expanded ? '⌃' : '⌄';
+}
 
-  const select = document.getElementById('splitSize');
-  const custom = document.getElementById('splitCustom');
-  select.onchange = function() {
-    if (select.value === 'custom') {
-      custom.style.display = 'inline-block';
-    } else {
-      custom.style.display = 'none';
-      state.splitSize = parseInt(select.value);
-    }
-  };
+function toggleAdvancedSettings() {
+  setAdvancedSettingsExpanded(!state.advancedExpanded);
+}
+
+function toggleSplitOptions() {
+  state.splitEnabled = document.getElementById('splitToggle').checked;
+  document.getElementById('splitOptions').style.display = state.splitEnabled ? 'grid' : 'none';
+  updateAdvancedSummary();
+  document.querySelector('.view-configure-layout').scrollTop = 0;
+}
+
+function selectSplitSize(sizeMb) {
+  state.splitSize = sizeMb;
+  document.querySelectorAll('.split-size-option').forEach((btn) => {
+    btn.classList.toggle('active', Number(btn.dataset.size) === sizeMb);
+  });
+  updateAdvancedSummary();
+}
+
+function updateAdvancedSummary() {
+  const label = state.splitSize === 500 ? '500 MB' : state.splitSize === 2000 ? '2 GB' : '1 GB';
+  document.getElementById('advancedSummary').textContent = state.splitEnabled ? `分卷 ${label}` : '可选';
 }
 
 // ============================================================
@@ -1339,21 +1367,6 @@ function startEncrypt() {
 function startDecrypt() {
   transitionTo('decrypting');
   simulateProgress('dec');
-}
-
-function decryptToCustom() {
-  showToast('info', '已打开系统文件对话框...选择目标路径');
-  setTimeout(() => {
-    showToast('success', '已选择: /Volumes/USB-Drive/');
-    startDecrypt();
-  }, 1200);
-}
-
-function simulateKeyFileDrop() {
-  if (state.currentView === 'unlock') {
-    showToast('success', '已识别 video.key — 密钥文件匹配成功！');
-    setTimeout(() => startDecrypt(), 800);
-  }
 }
 
 function simulateProgress(mode) {
@@ -1479,7 +1492,7 @@ document.getElementById('themeBtn').addEventListener('click', () => {
 // ============================================================
 
 document.getElementById('helpBtn').addEventListener('click', () => {
-  showToast('info', '拖入文件加密 · 拖入 .enc 解密 · 支持密码和密钥文件两种模式 · 零知识架构，完全本地运行');
+  showToast('info', '拖入文件加密 · 拖入 .enc 解密 · 密码模式 · 零知识架构，完全本地运行');
 });
 
 // ============================================================
@@ -1489,10 +1502,12 @@ document.getElementById('helpBtn').addEventListener('click', () => {
 function demoFlow(flow) {
   // Reset state
   state.splitEnabled = false;
+  state.advancedExpanded = false;
   state.isFolder = false;
   state.mode = 'encrypt';
   document.getElementById('splitToggle').checked = false;
-  document.getElementById('splitOptions').style.display = 'none';
+  setAdvancedSettingsExpanded(false);
+  toggleSplitOptions();
   document.getElementById('passwordInput').value = '';
   document.getElementById('savedCheck').checked = false;
   document.getElementById('copyBtn').disabled = true;
@@ -1523,25 +1538,8 @@ function demoFlow(flow) {
       setTimeout(() => startDecrypt(), 1500);
       break;
 
-    case 'decrypt-keyfile':
-      // Flow 3: IDLE → drag .enc + .key → auto-match → DECRYPTING → RESULT
-      transitionTo('idle');
-      setTimeout(() => handleDropZoneClick('enc'), 500);
-      setTimeout(() => simulateKeyFileDrop(), 1000);
-      break;
-
-    case 'decrypt-custom':
-      // Flow 4: UNLOCK → click [解密到...] → dialog → DECRYPTING → RESULT
-      transitionTo('idle');
-      setTimeout(() => handleDropZoneClick('enc'), 500);
-      setTimeout(() => {
-        document.getElementById('decryptPasswordInput').value = 'MySecureP@ssw0rd!2026';
-      }, 1000);
-      setTimeout(() => decryptToCustom(), 1500);
-      break;
-
     case 'folder-encrypt':
-      // Flow 5: IDLE → drag folder → "检测到文件夹" toast → CONFIGURE → ENCRYPTING → RESULT
+      // Flow 3: IDLE → drag folder → "检测到文件夹" toast → CONFIGURE → ENCRYPTING → RESULT
       transitionTo('idle');
       setTimeout(() => handleDropZoneClick('folder'), 500);
       setTimeout(() => {
@@ -1554,7 +1552,7 @@ function demoFlow(flow) {
       break;
 
     case 'split-encrypt':
-      // Flow 6: CONFIGURE → toggle split → select 1GB → encrypt → multiple .enc.001/.002
+      // Flow 4: CONFIGURE → advanced settings → toggle split → select 1GB → encrypt
       transitionTo('idle');
       setTimeout(() => handleDropZoneClick('file'), 500);
       setTimeout(() => {
@@ -1563,6 +1561,7 @@ function demoFlow(flow) {
         document.getElementById('savedCheck').checked = true;
         updateEncryptButton();
         // Enable split
+        setAdvancedSettingsExpanded(true);
         document.getElementById('splitToggle').checked = true;
         toggleSplitOptions();
       }, 1000);
