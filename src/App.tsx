@@ -157,17 +157,6 @@ function App() {
 
   return (
     <div className="app-window">
-      <div className="titlebar" data-tauri-drag-region>
-        <div className="titlebar-left">
-          <div className="titlebar-logo">🔒</div>
-          <span className="titlebar-title">SecureDrop</span>
-        </div>
-        <div className="titlebar-right">
-          <button className="titlebar-btn" title="帮助">?</button>
-          <button className="titlebar-btn" title="切换主题">🌙</button>
-        </div>
-      </div>
-
       <div className="main-content">
         {renderContent()}
       </div>
