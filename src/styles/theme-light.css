@@ -1,0 +1,29 @@
+.light {
+  --bg-primary: #ffffff;
+  --bg-secondary: #f6f8fa;
+  --bg-tertiary: #e8eaed;
+
+  --border-default: #d0d7de;
+  --border-hover: #2ea043;
+
+  --text-primary: #1f2328;
+  --text-secondary: #656d76;
+  --text-muted: #8c959f;
+
+  --accent-primary: #2ea043;
+  --accent-primary-hover: #238636;
+  --accent-danger: #d1242f;
+  --accent-warning: #9a6700;
+  --accent-info: #0969da;
+
+  --toast-success-bg: #dafbe1;
+  --toast-error-bg: #ffebe9;
+
+  --progress-bg: #e8eaed;
+  --progress-fill: #2ea043;
+
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.08);
+  --shadow-toast: 0 4px 12px rgba(0, 0, 0, 0.1);
+  --shadow-glow: 0 0 0 3px rgba(46, 160, 67, 0.12);
+  --shadow-button: 0 1px 2px rgba(0, 0, 0, 0.06);
+}

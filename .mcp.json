@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "open-design": {
+      "command": "node",
+      "args": [
+        "/Applications/Open Design.app/Contents/Resources/app/prebundled/daemon/daemon-cli.mjs",
+        "mcp",
+        "live-artifacts"
+      ],
+      "env": {
+        "OD_DAEMON_URL": "http://127.0.0.1:59365"
+      }
+    }
+  }
+}

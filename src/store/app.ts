@@ -1,0 +1,72 @@
+import { create } from 'zustand';
+import type { AppStatus, AppMode, Theme, Toast, FileInfo, SplitConfig, CredentialMode, ProgressPayload } from '../types';
+
+interface AppState {
+  status: AppStatus;
+  mode: AppMode;
+  theme: Theme;
+  credentialMode: CredentialMode;
+  file: FileInfo | null;
+  password: string;
+  passwordScore: number;
+  passwordSaved: boolean;
+  splitConfig: SplitConfig;
+  progress: ProgressPayload | null;
+  toasts: Toast[];
+
+  setStatus: (status: AppStatus) => void;
+  setMode: (mode: AppMode) => void;
+  setTheme: (theme: Theme) => void;
+  setCredentialMode: (cm: CredentialMode) => void;
+  setFile: (file: FileInfo | null) => void;
+  setPassword: (pw: string) => void;
+  setPasswordScore: (score: number) => void;
+  setPasswordSaved: (saved: boolean) => void;
+  setSplitConfig: (config: Partial<SplitConfig>) => void;
+  setProgress: (progress: ProgressPayload | null) => void;
+  addToast: (toast: Omit<Toast, 'id'>) => void;
+  removeToast: (id: string) => void;
+  reset: () => void;
+}
+
+const initialState = {
+  status: 'idle' as AppStatus,
+  mode: 'encrypt' as AppMode,
+  theme: 'dark' as Theme,
+  credentialMode: 'password' as CredentialMode,
+  file: null,
+  password: '',
+  passwordScore: 0,
+  passwordSaved: false,
+  splitConfig: { enabled: false, volumeSizeMb: 1000 },
+  progress: null,
+  toasts: [],
+};
+
+export const useAppStore = create<AppState>((set) => ({
+  ...initialState,
+
+  setStatus: (status) => set({ status }),
+  setMode: (mode) => set({ mode }),
+  setTheme: (theme) => set({ theme }),
+  setCredentialMode: (credentialMode) => set({ credentialMode }),
+  setFile: (file) => set({ file }),
+  setPassword: (password) => set({ password }),
+  setPasswordScore: (passwordScore) => set({ passwordScore }),
+  setPasswordSaved: (passwordSaved) => set({ passwordSaved }),
+  setSplitConfig: (config) =>
+    set((state) => ({ splitConfig: { ...state.splitConfig, ...config } })),
+  setProgress: (progress) => set({ progress }),
+  addToast: (toast) =>
+    set((state) => ({
+      toasts: [
+        ...state.toasts,
+        { ...toast, id: crypto.randomUUID() },
+      ],
+    })),
+  removeToast: (id) =>
+    set((state) => ({
+      toasts: state.toasts.filter((t) => t.id !== id),
+    })),
+  reset: () => set(initialState),
+}));

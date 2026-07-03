@@ -1,0 +1,31 @@
+export type AppStatus = 'idle' | 'configure' | 'encrypting' | 'decrypting' | 'result' | 'unlock';
+
+export type AppMode = 'encrypt' | 'decrypt';
+
+export type CredentialMode = 'password' | 'keyfile';
+
+export type Theme = 'dark' | 'light';
+
+export interface Toast {
+  id: string;
+  type: 'success' | 'error' | 'warning' | 'info';
+  message: string;
+}
+
+export interface ProgressPayload {
+  percent: number;
+  speedMbps: number;
+  etaSecs: number;
+}
+
+export interface FileInfo {
+  name: string;
+  path: string;
+  size: number;
+  type: 'file' | 'directory';
+}
+
+export interface SplitConfig {
+  enabled: boolean;
+  volumeSizeMb: number;
+}
