@@ -370,7 +370,7 @@ export const DropZone: React.FC = () => {
 
 - [ ] **Step 2: Rewrite PasswordInput.tsx**
 
-PasswordInput with: real strength calculation (len/upper+lower/digit/special), 4-bar visual meter, color-coded label, generate random (20-char), copy to clipboard, "我已保存密码" checkbox gate.
+PasswordInput with: real strength calculation (len/upper+lower/digit/special), 4-bar visual meter, color-coded label, generate random (20-char), immediate clipboard copy, optional "保存密钥文件" checkbox.
 
 - [ ] **Step 3: tsc check** → PASS
 

@@ -9,7 +9,7 @@ interface AppState {
   file: FileInfo | null;
   password: string;
   passwordScore: number;
-  passwordSaved: boolean;
+  savePasswordFile: boolean;
   splitConfig: SplitConfig;
   progress: ProgressPayload | null;
   toasts: Toast[];
@@ -21,7 +21,7 @@ interface AppState {
   setFile: (file: FileInfo | null) => void;
   setPassword: (pw: string) => void;
   setPasswordScore: (score: number) => void;
-  setPasswordSaved: (saved: boolean) => void;
+  setSavePasswordFile: (save: boolean) => void;
   setSplitConfig: (config: Partial<SplitConfig>) => void;
   setProgress: (progress: ProgressPayload | null) => void;
   addToast: (toast: Omit<Toast, 'id'>) => void;
@@ -37,7 +37,7 @@ const initialState = {
   file: null,
   password: '',
   passwordScore: 0,
-  passwordSaved: false,
+  savePasswordFile: false,
   splitConfig: { enabled: false, volumeSizeMb: 1000 },
   progress: null,
   toasts: [],
@@ -53,7 +53,7 @@ export const useAppStore = create<AppState>((set) => ({
   setFile: (file) => set({ file }),
   setPassword: (password) => set({ password }),
   setPasswordScore: (passwordScore) => set({ passwordScore }),
-  setPasswordSaved: (passwordSaved) => set({ passwordSaved }),
+  setSavePasswordFile: (savePasswordFile) => set({ savePasswordFile }),
   setSplitConfig: (config) =>
     set((state) => ({ splitConfig: { ...state.splitConfig, ...config } })),
   setProgress: (progress) => set({ progress }),

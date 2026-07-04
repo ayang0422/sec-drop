@@ -8,10 +8,11 @@ interface PasswordInputProps {
 export const PasswordInput: React.FC<PasswordInputProps> = ({ mode }) => {
   const password = useAppStore((s) => s.password);
   const score = useAppStore((s) => s.passwordScore);
-  const saved = useAppStore((s) => s.passwordSaved);
+  const savePasswordFile = useAppStore((s) => s.savePasswordFile);
   const setPassword = useAppStore((s) => s.setPassword);
   const setScore = useAppStore((s) => s.setPasswordScore);
-  const setSaved = useAppStore((s) => s.setPasswordSaved);
+  const setSavePasswordFile = useAppStore((s) => s.setSavePasswordFile);
+  const addToast = useAppStore((s) => s.addToast);
   const [show, setShow] = useState(false);
 
   const updateStrength = (value: string) => {
@@ -25,16 +26,20 @@ export const PasswordInput: React.FC<PasswordInputProps> = ({ mode }) => {
     setScore(Math.min(s, 4));
   };
 
-  const generate = () => {
+  const generate = async () => {
     const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*()-_=+';
     const array = new Uint32Array(20);
     window.crypto.getRandomValues(array);
     let pw = '';
     for (let i = 0; i < 20; i++) pw += chars[array[i] % chars.length];
     updateStrength(pw);
+    try {
+      await navigator.clipboard.writeText(pw);
+      addToast({ type: 'success', message: '随机密码已生成并复制到剪切板' });
+    } catch {
+      addToast({ type: 'warning', message: '随机密码已生成，请手动复制保存' });
+    }
   };
-
-  const copy = () => { navigator.clipboard.writeText(password); };
 
   const isEncrypt = mode === 'encrypt';
   const labels = ['', '弱', '弱', '中等', '强', '强'];
@@ -65,12 +70,15 @@ export const PasswordInput: React.FC<PasswordInputProps> = ({ mode }) => {
         <>
           <div className="button-row" style={{ marginTop: 'var(--space-sm)' }}>
             <button className="btn btn-secondary" onClick={generate}>🎲 生成随机密码</button>
-            <button className="btn btn-secondary" onClick={copy} disabled={!password}>📋 复制密码</button>
           </div>
           <div className="gate-section" style={{ marginTop: 'var(--space-md)' }}>
             <label className="checkbox-row">
-              <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} />
-              <span>我已保存密码</span>
+              <input
+                type="checkbox"
+                checked={savePasswordFile}
+                onChange={(e) => setSavePasswordFile(e.target.checked)}
+              />
+              <span>保存密钥文件</span>
             </label>
           </div>
         </>

@@ -940,14 +940,13 @@ body {
 
         <div class="button-row" style="margin-top: var(--space-sm);">
           <button class="btn btn-secondary" onclick="generatePassword()">🎲 生成随机密码</button>
-          <button class="btn btn-secondary" id="copyBtn" onclick="copyPassword()" disabled>📋 复制密码</button>
         </div>
 
-        <!-- Credential Gate -->
+        <!-- Credential Export -->
         <div class="gate-section" style="margin-top: var(--space-md);">
           <label class="checkbox-row">
-            <input type="checkbox" id="savedCheck" onchange="updateEncryptButton()">
-            <span>我已保存密码</span>
+            <input type="checkbox" id="saveKeyFileCheck">
+            <span>保存密钥文件</span>
           </label>
         </div>
 
@@ -1176,12 +1175,12 @@ function transitionTo(viewName, fileType) {
     updateFileCard('config', '🎬', 'video.mov', 'video.mov', '2.3 GB', 'file');
   }
 
-  // Reset encrypt button
+  // Reset encrypt options
   if (viewName === 'configure') {
     document.querySelector('.configure-scroll').scrollTop = 0;
     updateEncryptButton();
     document.getElementById('passwordInput').value = '';
-    document.getElementById('savedCheck').checked = false;
+    document.getElementById('saveKeyFileCheck').checked = false;
     document.getElementById('splitToggle').checked = false;
     state.splitEnabled = false;
     updateStrength();
@@ -1275,23 +1274,19 @@ function generatePassword() {
   }
   document.getElementById('passwordInput').value = pw;
   updateStrength();
-  document.getElementById('copyBtn').disabled = false;
-}
-
-function copyPassword() {
-  const pw = document.getElementById('passwordInput').value;
-  if (pw) {
-    navigator.clipboard.writeText(pw).then(() => {
+  navigator.clipboard.writeText(pw)
+    .then(() => {
       showToast('success', '密码已复制到剪贴板');
+    })
+    .catch(() => {
+      showToast('warning', '随机密码已生成，请手动复制保存');
     });
-  }
 }
 
 function updateEncryptButton() {
   const hasPassword = document.getElementById('passwordInput').value.length > 0;
-  const isSaved = document.getElementById('savedCheck').checked;
   const isStrong = state.password.length >= 8;
-  document.getElementById('encryptBtn').disabled = !(hasPassword && isStrong && isSaved);
+  document.getElementById('encryptBtn').disabled = !(hasPassword && isStrong);
 }
 
 // ============================================================
@@ -1509,8 +1504,7 @@ function demoFlow(flow) {
   setAdvancedSettingsExpanded(false);
   toggleSplitOptions();
   document.getElementById('passwordInput').value = '';
-  document.getElementById('savedCheck').checked = false;
-  document.getElementById('copyBtn').disabled = true;
+  document.getElementById('saveKeyFileCheck').checked = false;
   updateStrength();
   document.getElementById('toastContainer').innerHTML = '';
 
@@ -1522,7 +1516,7 @@ function demoFlow(flow) {
       setTimeout(() => {
         document.getElementById('passwordInput').value = 'MySecureP@ssw0rd!2026';
         updateStrength();
-        document.getElementById('savedCheck').checked = true;
+        document.getElementById('saveKeyFileCheck').checked = true;
         updateEncryptButton();
       }, 1000);
       setTimeout(() => startEncrypt(), 1500);
@@ -1545,7 +1539,7 @@ function demoFlow(flow) {
       setTimeout(() => {
         document.getElementById('passwordInput').value = 'FolderP@ss!2026';
         updateStrength();
-        document.getElementById('savedCheck').checked = true;
+        document.getElementById('saveKeyFileCheck').checked = true;
         updateEncryptButton();
       }, 1200);
       setTimeout(() => startEncrypt(), 1700);
@@ -1558,7 +1552,7 @@ function demoFlow(flow) {
       setTimeout(() => {
         document.getElementById('passwordInput').value = 'SplitP@ss!2026';
         updateStrength();
-        document.getElementById('savedCheck').checked = true;
+        document.getElementById('saveKeyFileCheck').checked = true;
         updateEncryptButton();
         // Enable split
         setAdvancedSettingsExpanded(true);

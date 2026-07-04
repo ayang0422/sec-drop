@@ -128,7 +128,7 @@ IDLE → UNLOCK → DECRYPTING → RESULT
 | State | View | Key Interactions |
 |-------|------|-----------------|
 | IDLE | DropZone (dashed border) | Drag file → CONFIGURE; drag .enc → UNLOCK |
-| CONFIGURE | PasswordInput + strength + gate | Generate/copy password, "已保存" checkbox, [加密] |
+| CONFIGURE | PasswordInput + strength + credential export | Generate random password and copy immediately, optional "保存密钥文件" checkbox, [加密] |
 | ENCRYPTING | ProgressBar + cancel | Real-time % + MB/s + ETA |
 | UNLOCK | PasswordInput + .key drop zone | [原路解密] + [解密到...] |
 | DECRYPTING | ProgressBar + cancel | Same as ENCRYPTING |
@@ -139,7 +139,8 @@ IDLE → UNLOCK → DECRYPTING → RESULT
 - Everything else → `mode=encrypt`, `status=configure`
 
 ### Credential Gate (FR-04.10)
-- Random password generated → [加密] disabled until checkbox checked OR password ≥ 8 chars
+- Random password generated → copy directly to clipboard and show success/fallback toast
+- Password ≥ 8 chars → [加密] enabled; no "我已保存密码" gate
 - User-typed password ≥ 8 chars → [加密] enabled immediately
 
 ## 7. TDD Test Plan (16 cases)
