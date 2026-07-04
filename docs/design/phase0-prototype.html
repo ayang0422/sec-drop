@@ -685,6 +685,38 @@ body {
   margin-top: var(--space-xs);
 }
 
+.output-directory {
+  width: min(100%, 420px);
+  margin-top: var(--space-md);
+  padding: var(--space-sm);
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-sm);
+  align-items: center;
+}
+
+.output-directory-copy {
+  min-width: 0;
+}
+
+.output-directory-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-bottom: 2px;
+}
+
+.output-directory-path {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ============================================================
    RESULT SCREEN
    ============================================================ */
@@ -725,7 +757,7 @@ body {
 
 .toast-container {
   position: absolute;
-  top: var(--space-md);
+  top: calc(40px + var(--space-md));
   right: var(--space-md);
   display: flex;
   flex-direction: column;
@@ -977,6 +1009,14 @@ body {
           </div>
         </div>
 
+        <div class="output-directory">
+          <div class="output-directory-copy">
+            <div class="output-directory-label">输出目录</div>
+            <div class="output-directory-path" id="encryptOutputDir">源文件所在目录</div>
+          </div>
+          <button class="btn btn-secondary" onclick="chooseOutputDir('encrypt')">📁 选择</button>
+        </div>
+
         <!-- Encrypt Button -->
         <div class="configure-action">
           <button class="btn btn-primary btn-large" id="encryptBtn" disabled
@@ -1060,8 +1100,16 @@ body {
         </div>
       </div>
 
+      <div class="output-directory">
+        <div class="output-directory-copy">
+          <div class="output-directory-label">输出目录</div>
+          <div class="output-directory-path" id="decryptOutputDir">源文件所在目录</div>
+        </div>
+        <button class="btn btn-secondary" onclick="chooseOutputDir('decrypt')">📁 选择</button>
+      </div>
+
       <div class="button-row" style="margin-top: var(--space-sm);">
-        <button class="btn btn-primary btn-large" onclick="startDecrypt()">🔓 原路解密</button>
+        <button class="btn btn-primary btn-large" onclick="startDecrypt()">🔓 解密</button>
         <button class="btn btn-secondary btn-large" onclick="transitionTo('idle')">放弃解密</button>
       </div>
     </div>
@@ -1353,6 +1401,16 @@ function handleDropZoneClick(type) {
 // ============================================================
 
 let progressInterval = null;
+
+function chooseOutputDir(mode) {
+  const label = mode === 'encrypt'
+    ? document.getElementById('encryptOutputDir')
+    : document.getElementById('decryptOutputDir');
+  label.textContent = mode === 'encrypt'
+    ? '/Users/yancy/Documents/SecureDrop/加密输出'
+    : '/Users/yancy/Documents/SecureDrop/解密输出';
+  showToast('success', '输出目录已选择');
+}
 
 function startEncrypt() {
   transitionTo('encrypting');

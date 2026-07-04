@@ -10,6 +10,8 @@ interface AppState {
   password: string;
   passwordScore: number;
   savePasswordFile: boolean;
+  encryptOutputDir: string | null;
+  decryptOutputDir: string | null;
   splitConfig: SplitConfig;
   progress: ProgressPayload | null;
   toasts: Toast[];
@@ -22,6 +24,8 @@ interface AppState {
   setPassword: (pw: string) => void;
   setPasswordScore: (score: number) => void;
   setSavePasswordFile: (save: boolean) => void;
+  setEncryptOutputDir: (dir: string | null) => void;
+  setDecryptOutputDir: (dir: string | null) => void;
   setSplitConfig: (config: Partial<SplitConfig>) => void;
   setProgress: (progress: ProgressPayload | null) => void;
   addToast: (toast: Omit<Toast, 'id'>) => void;
@@ -38,6 +42,8 @@ const initialState = {
   password: '',
   passwordScore: 0,
   savePasswordFile: false,
+  encryptOutputDir: null,
+  decryptOutputDir: null,
   splitConfig: { enabled: false, volumeSizeMb: 1000 },
   progress: null,
   toasts: [],
@@ -54,6 +60,8 @@ export const useAppStore = create<AppState>((set) => ({
   setPassword: (password) => set({ password }),
   setPasswordScore: (passwordScore) => set({ passwordScore }),
   setSavePasswordFile: (savePasswordFile) => set({ savePasswordFile }),
+  setEncryptOutputDir: (encryptOutputDir) => set({ encryptOutputDir }),
+  setDecryptOutputDir: (decryptOutputDir) => set({ decryptOutputDir }),
   setSplitConfig: (config) =>
     set((state) => ({ splitConfig: { ...state.splitConfig, ...config } })),
   setProgress: (progress) => set({ progress }),

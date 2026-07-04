@@ -17,14 +17,16 @@ pub async fn encrypt_file(
     _keyfile_path: Option<String>,
     _split_config: Option<SplitConfig>,
     save_password_file: Option<bool>,
+    output_dir: Option<String>,
 ) -> Result<String, SecDropError> {
     let pw = password.ok_or_else(|| SecDropError::Crypto("password required".into()))?;
-    let output = format!("{}.enc", path);
-    crypto_encrypt(&path, &output, &pw)?;
+    let output = encrypt_output_path(Path::new(&path), output_dir);
+    let output_string = output.to_string_lossy().to_string();
+    crypto_encrypt(&path, &output_string, &pw)?;
     if save_password_file.unwrap_or(false) {
-        write_credential_file(Path::new(&path), Path::new(&output), &pw)?;
+        write_credential_file(Path::new(&path), &output, &pw)?;
     }
-    Ok(output)
+    Ok(output_string)
 }
 
 #[tauri::command]
@@ -36,24 +38,10 @@ pub async fn decrypt_file(
     output_dir: Option<String>,
 ) -> Result<String, SecDropError> {
     let pw = password.ok_or_else(|| SecDropError::Crypto("password required".into()))?;
-    let output = if let Some(dir) = output_dir {
-        let fname = std::path::Path::new(&path)
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .to_string();
-        let base = fname
-            .strip_suffix(".enc")
-            .map(String::from)
-            .unwrap_or(fname);
-        format!("{}/{}", dir, base)
-    } else {
-        path.strip_suffix(".enc")
-            .map(String::from)
-            .unwrap_or_else(|| format!("{}.dec", path))
-    };
-    crypto_decrypt(&path, &output, &pw)?;
-    Ok(output)
+    let output = decrypt_output_path(Path::new(&path), output_dir);
+    let output_string = output.to_string_lossy().to_string();
+    crypto_decrypt(&path, &output_string, &pw)?;
+    Ok(output_string)
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -88,7 +76,81 @@ fn credential_file_path(input_path: &Path, output_path: &Path) -> Result<PathBuf
         Some(parent) if !parent.as_os_str().is_empty() => parent.join(credential_name),
         _ => PathBuf::from(credential_name),
     };
-    Ok(path)
+    Ok(available_output_path(&path))
+}
+
+fn encrypt_output_path(input_path: &Path, output_dir: Option<String>) -> PathBuf {
+    let file_name = input_path
+        .file_name()
+        .unwrap_or_else(|| input_path.as_os_str())
+        .to_string_lossy();
+    let output_name = format!("{}.enc", file_name);
+    let candidate = if let Some(dir) = output_dir {
+        PathBuf::from(dir).join(output_name)
+    } else {
+        match input_path.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => parent.join(output_name),
+            _ => PathBuf::from(output_name),
+        }
+    };
+    available_output_path(&candidate)
+}
+
+fn decrypt_output_path(input_path: &Path, output_dir: Option<String>) -> PathBuf {
+    let file_name = input_path
+        .file_name()
+        .unwrap_or_else(|| input_path.as_os_str())
+        .to_string_lossy()
+        .to_string();
+    let output_name = file_name
+        .strip_suffix(".enc")
+        .map(String::from)
+        .unwrap_or_else(|| format!("{}.dec", file_name));
+    let candidate = if let Some(dir) = output_dir {
+        PathBuf::from(dir).join(output_name)
+    } else {
+        match input_path.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => parent.join(output_name),
+            _ => PathBuf::from(output_name),
+        }
+    };
+    available_output_path(&candidate)
+}
+
+fn available_output_path(candidate: &Path) -> PathBuf {
+    if !candidate.exists() {
+        return candidate.to_path_buf();
+    }
+
+    for index in 1.. {
+        let next = candidate_with_index(candidate, index);
+        if !next.exists() {
+            return next;
+        }
+    }
+
+    candidate.to_path_buf()
+}
+
+fn candidate_with_index(candidate: &Path, index: u32) -> PathBuf {
+    let suffix = format!(" ({})", index);
+    let file_name = candidate
+        .file_name()
+        .unwrap_or_else(|| candidate.as_os_str())
+        .to_string_lossy();
+    let stem = candidate
+        .file_stem()
+        .map(|value| value.to_string_lossy().to_string())
+        .unwrap_or_else(|| file_name.to_string());
+    let next_name = match candidate.extension() {
+        Some(extension) => format!("{}{}.{}", stem, suffix, extension.to_string_lossy()),
+        None => format!("{}{}", stem, suffix),
+    };
+
+    match candidate.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.join(next_name),
+        _ => PathBuf::from(next_name),
+    }
 }
 
 fn credential_file_content(file_name: &str, output_path: &str, password: &str) -> String {
@@ -125,5 +187,64 @@ mod tests {
         assert!(content.contains("文件名: 红楼梦.txt"));
         assert!(content.contains("加密产物: /tmp/红楼梦.txt.enc"));
         assert!(content.contains("密码: Pw123456!"));
+    }
+
+    #[test]
+    fn available_output_path_appends_browser_style_suffix_before_extension() {
+        let dir = unique_test_dir("available-output");
+        std::fs::create_dir_all(&dir).unwrap();
+        let original = dir.join("红楼梦.txt.enc");
+        let first_duplicate = dir.join("红楼梦.txt (1).enc");
+        std::fs::write(&original, "existing").unwrap();
+        std::fs::write(&first_duplicate, "existing").unwrap();
+
+        let path = available_output_path(&original);
+
+        assert_eq!(path, dir.join("红楼梦.txt (2).enc"));
+    }
+
+    #[test]
+    fn encrypt_output_path_uses_selected_directory_and_avoids_overwrite() {
+        let dir = unique_test_dir("encrypt-output");
+        std::fs::create_dir_all(&dir).unwrap();
+        let input = Path::new("/tmp/source/红楼梦.txt");
+        std::fs::write(dir.join("红楼梦.txt.enc"), "existing").unwrap();
+
+        let path = encrypt_output_path(input, Some(dir.to_string_lossy().to_string()));
+
+        assert_eq!(path, dir.join("红楼梦.txt (1).enc"));
+    }
+
+    #[test]
+    fn decrypt_output_path_uses_selected_directory_and_avoids_overwrite() {
+        let dir = unique_test_dir("decrypt-output");
+        std::fs::create_dir_all(&dir).unwrap();
+        let input = Path::new("/tmp/source/红楼梦.txt.enc");
+        std::fs::write(dir.join("红楼梦.txt"), "existing").unwrap();
+
+        let path = decrypt_output_path(input, Some(dir.to_string_lossy().to_string()));
+
+        assert_eq!(path, dir.join("红楼梦 (1).txt"));
+    }
+
+    #[test]
+    fn credential_file_path_avoids_overwriting_existing_key_file() {
+        let dir = unique_test_dir("credential-output");
+        std::fs::create_dir_all(&dir).unwrap();
+        let input = Path::new("/tmp/source/红楼梦.txt");
+        let output = dir.join("红楼梦.txt.enc");
+        std::fs::write(dir.join("红楼梦.txt-密钥.txt"), "existing").unwrap();
+
+        let path = credential_file_path(input, &output).unwrap();
+
+        assert_eq!(path, dir.join("红楼梦.txt-密钥 (1).txt"));
+    }
+
+    fn unique_test_dir(name: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!("secdrop-{}-{}", name, nanos))
     }
 }

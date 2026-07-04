@@ -7,6 +7,7 @@ export function useEncrypt() {
   const file = useAppStore((s) => s.file);
   const password = useAppStore((s) => s.password);
   const savePasswordFile = useAppStore((s) => s.savePasswordFile);
+  const outputDir = useAppStore((s) => s.encryptOutputDir);
   const splitConfig = useAppStore((s) => s.splitConfig);
   const setStatus = useAppStore((s) => s.setStatus);
   const addToast = useAppStore((s) => s.addToast);
@@ -23,6 +24,7 @@ export function useEncrypt() {
         keyfilePath: null,
         splitConfig: toTauriSplitConfig(splitConfig),
         savePasswordFile,
+        outputDir,
       });
       addToast({ type: 'success', message: `加密完成: ${result}` });
       setStatus('result');
@@ -30,7 +32,7 @@ export function useEncrypt() {
       addToast({ type: 'error', message: `加密失败: ${String(err)}` });
       setStatus('configure');
     }
-  }, [file, password, splitConfig, savePasswordFile, canEncrypt, setStatus, addToast]);
+  }, [file, password, splitConfig, savePasswordFile, outputDir, canEncrypt, setStatus, addToast]);
 
   return { startEncrypt, canEncrypt };
 }

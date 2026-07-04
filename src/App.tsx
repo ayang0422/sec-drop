@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { useCallback } from 'react';
+import { open } from '@tauri-apps/plugin-dialog';
 
 import { DropZone } from './components/DropZone';
 import { PasswordInput } from './components/PasswordInput';
@@ -13,15 +13,28 @@ import { useDecrypt } from './hooks/useDecrypt';
 
 const ONE_GIB_BYTES = 1024 * 1024 * 1024;
 
+function sourceDirectoryLabel(path?: string) {
+  if (!path) return '源文件所在目录';
+  const separator = path.includes('\\') ? '\\' : '/';
+  const index = path.lastIndexOf(separator);
+  if (index <= 0) return '源文件所在目录';
+  return path.slice(0, index);
+}
+
 function App() {
   const status = useAppStore((s) => s.status);
   const file = useAppStore((s) => s.file);
   const password = useAppStore((s) => s.password);
   const progress = useAppStore((s) => s.progress);
   const splitConfig = useAppStore((s) => s.splitConfig);
+  const encryptOutputDir = useAppStore((s) => s.encryptOutputDir);
+  const decryptOutputDir = useAppStore((s) => s.decryptOutputDir);
   const toasts = useAppStore((s) => s.toasts);
   const setSplitConfig = useAppStore((s) => s.setSplitConfig);
+  const setEncryptOutputDir = useAppStore((s) => s.setEncryptOutputDir);
+  const setDecryptOutputDir = useAppStore((s) => s.setDecryptOutputDir);
   const removeToast = useAppStore((s) => s.removeToast);
+  const addToast = useAppStore((s) => s.addToast);
   const reset = useAppStore((s) => s.reset);
 
   useFileDrop();
@@ -29,35 +42,29 @@ function App() {
   const { startDecrypt } = useDecrypt();
   const canDecrypt = status === 'unlock' && !!file && password.length > 0;
 
-  const [pingResult, setPingResult] = useState('');
-
-  useEffect(() => {
-    if (status !== 'idle') return;
-    invoke<string>('ping', { message: 'hello' })
-      .then((resp) => setPingResult(`Rust says: pong: ${resp}`))
-      .catch((err) => setPingResult(`IPC error: ${err}`));
-  }, [status]);
+  const chooseOutputDir = useCallback(async (mode: 'encrypt' | 'decrypt') => {
+    try {
+      const selected = await open({
+        directory: true,
+        multiple: false,
+        title: mode === 'encrypt' ? '选择加密输出目录' : '选择解密输出目录',
+      });
+      if (typeof selected !== 'string') return;
+      if (mode === 'encrypt') {
+        setEncryptOutputDir(selected);
+      } else {
+        setDecryptOutputDir(selected);
+      }
+    } catch (err) {
+      addToast({ type: 'error', message: `选择输出目录失败: ${String(err)}` });
+    }
+  }, [addToast, setEncryptOutputDir, setDecryptOutputDir]);
 
   const renderContent = () => {
     switch (status) {
       case 'idle':
         return (
-          <>
-            <DropZone />
-            {pingResult && (
-              <div style={{
-                position: 'absolute',
-                bottom: '16px',
-                left: '50%',
-                transform: 'translateX(-50%)',
-                fontSize: '13px',
-                color: 'var(--text-secondary)',
-                fontFamily: 'var(--font-mono)',
-              }}>
-                {pingResult}
-              </div>
-            )}
-          </>
+          <DropZone />
         );
 
       case 'configure':
@@ -80,6 +87,15 @@ function App() {
                 onToggle={(enabled) => setSplitConfig({ enabled })}
                 onChangeSize={(volumeSizeMb) => setSplitConfig({ volumeSizeMb })}
               />
+              <div className="output-directory">
+                <div className="output-directory-copy">
+                  <div className="output-directory-label">输出目录</div>
+                  <div className="output-directory-path">{encryptOutputDir ?? sourceDirectoryLabel(file?.path)}</div>
+                </div>
+                <button className="btn btn-secondary" onClick={() => chooseOutputDir('encrypt')}>
+                  📁 选择
+                </button>
+              </div>
               <div className="configure-action">
                 <button className="btn btn-primary btn-large" onClick={startEncrypt} disabled={!canEncrypt}>
                   🔒 加密
@@ -122,9 +138,18 @@ function App() {
               <button className="filecard-remove" onClick={reset}>✕</button>
             </div>
             <PasswordInput mode="decrypt" />
+            <div className="output-directory">
+              <div className="output-directory-copy">
+                <div className="output-directory-label">输出目录</div>
+                <div className="output-directory-path">{decryptOutputDir ?? sourceDirectoryLabel(file?.path)}</div>
+              </div>
+              <button className="btn btn-secondary" onClick={() => chooseOutputDir('decrypt')}>
+                📁 选择
+              </button>
+            </div>
             <div className="button-row" style={{ marginTop: 'var(--space-md)' }}>
-              <button className="btn btn-primary btn-large" onClick={() => startDecrypt()} disabled={!canDecrypt}>
-                🔓 原路解密
+              <button className="btn btn-primary btn-large" onClick={startDecrypt} disabled={!canDecrypt}>
+                🔓 解密
               </button>
               <button className="btn btn-secondary btn-large" onClick={reset}>
                 放弃解密

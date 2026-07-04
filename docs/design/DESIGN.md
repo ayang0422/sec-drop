@@ -202,7 +202,7 @@ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helveti
 
 ### 9.5 Toast 通知
 
-- 位置：右上角，距离边缘 16px
+- 位置：标题栏下方右侧，距离右边缘 16px，避免遮挡帮助/主题切换按钮
 - 宽度：320px
 - 圆角：`var(--radius-md)`
 - 包含：图标 + 文字 + 关闭按钮
@@ -215,6 +215,14 @@ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helveti
 - Toggle 开关：[启用云同步分卷优化]
 - 下拉菜单：500MB / 1GB / 2GB / 自定义
 - 说明文字：caption 字号，text-secondary 颜色
+
+### 9.7 输出目录
+
+- 加密和解密配置区均显示：[输出目录] + 当前目录路径 + [选择]
+- 默认：源文件所在目录
+- 选择后：文件输出到用户指定目录
+- 同名文件：不覆盖，按浏览器下载规则生成 `文件名 (1).扩展名`、`文件名 (2).扩展名`
+- 保存密钥文件：跟随最终加密产物目录，同样不覆盖同名文件
 
 ---
 
