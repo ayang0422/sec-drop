@@ -1,14 +1,17 @@
 # SecureDrop Agent Guide
 
-本文件给后续开发 agent 使用，精简自 `PRD.md` 和
-`docs/superpowers/plans/2026-06-16-securedrop-dev-roadmap.md`。
+本文件给后续开发 agent 使用，精简自 `PRD.md` 和 roadmap。
 
 ## Source Of Truth
 
 - `PRD.md` 是产品行为、文件格式、安全边界、验收标准的唯一真源。
-- roadmap 只用于阶段顺序和任务拆分。
-- 若 roadmap 与 PRD 冲突，必须按 PRD 执行。
+- roadmap 只用于阶段顺序和任务拆分；若与 PRD 冲突，必须按 PRD 执行。
 - 不要提前实现 v1.1+ 功能，除非用户明确要求。
+
+## Change Workflow
+- 修改需求时，先检查 roadmap 是否需要同步更新产品路线和阶段拆分。
+- 再按新需求更新设计文档和设计稿 `docs/design/DESIGN.md` 和 `docs/design/phase0-prototype.html`。
+- 最后改代码并测试；文档变更和代码变更必须分步提交。
 
 ## Superpowers
 
