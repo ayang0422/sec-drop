@@ -72,7 +72,7 @@ export const SplitConfig: React.FC<SplitConfigProps> = ({
           )}
 
           <div className="split-hint">
-            降低上传失败后的重试粒度，不承诺局部修改只重传对应分卷。
+            降低上传失败后的重试粒度，修改源文件后需要重新上传所有分卷。
           </div>
         </div>
       )}
