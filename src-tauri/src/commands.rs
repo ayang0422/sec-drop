@@ -1,6 +1,6 @@
 use crate::crypto::decrypt::{
-    decrypt_file_with_cancel as crypto_decrypt,
-    decrypt_file_with_keyfile_cancel as crypto_decrypt_keyfile,
+    decrypt_file_with_keyfile_progress_and_cancel as crypto_decrypt_keyfile,
+    decrypt_file_with_progress_and_cancel as crypto_decrypt,
 };
 use crate::crypto::encrypt::{
     encrypt_keyfile_with_progress as crypto_encrypt_keyfile,
@@ -125,15 +125,19 @@ pub async fn encrypt_file(
     {
         let config = split_config.unwrap();
         let volume_size = config.volume_size_mb * 1024 * 1024;
-        let data = std::fs::File::open(&output)?;
+        let split_folder = split_output_folder(&output);
+        let split_source = split_source_temp_path(&output);
+        std::fs::rename(&output, &split_source)?;
+        let data = std::fs::File::open(&split_source)?;
         let split_cancel = control.token();
-        let volumes = crate::split::chunk::split_write_with_cancel(
+        let split_result = crate::split::chunk::split_write_with_cancel(
             data,
-            &output_string,
+            &split_folder.to_string_lossy(),
             volume_size,
             || split_cancel.load(Ordering::SeqCst),
-        )?;
-        std::fs::remove_file(&output)?;
+        );
+        let _ = std::fs::remove_file(&split_source);
+        let volumes = split_result?;
         return Ok(volumes.join("\n"));
     }
     Ok(output_string)
@@ -141,7 +145,7 @@ pub async fn encrypt_file(
 
 #[tauri::command]
 pub async fn decrypt_file(
-    _app_handle: tauri::AppHandle,
+    app_handle: tauri::AppHandle,
     control: State<'_, OperationControl>,
     path: String,
     password: Option<String>,
@@ -152,8 +156,9 @@ pub async fn decrypt_file(
     let output = decrypt_output_path(Path::new(&path), output_dir);
     let output_string = output.to_string_lossy().to_string();
     let cancel_flag = control.token();
+    let source_kind = decrypt_source_kind(Path::new(&path))?;
     let decrypt_input;
-    let source_path = if is_split_volume(Path::new(&path)) {
+    let source_path = if matches!(source_kind, DecryptSourceKind::SplitFolder) {
         let merge_cancel = cancel_flag.clone();
         let mut merged = crate::split::chunk::merge_read_with_cancel(&path, || {
             merge_cancel.load(Ordering::SeqCst)
@@ -161,6 +166,8 @@ pub async fn decrypt_file(
         let temp = split_merge_temp_path(Path::new(&path));
         let mut temp_file = std::fs::File::create(&temp)?;
         std::io::copy(&mut merged, &mut temp_file)?;
+        std::io::Write::flush(&mut temp_file)?;
+        drop(temp_file);
         decrypt_input = temp;
         decrypt_input.to_string_lossy().to_string()
     } else {
@@ -168,21 +175,57 @@ pub async fn decrypt_file(
     };
     let decrypt_source = source_path.clone();
     let decrypt_output = output_string.clone();
+    let progress_handle = app_handle.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let mut last_emit_at = Instant::now();
+        let mut last_emit_bytes = 0u64;
+        let mut emit_progress = |bytes_processed: u64, total_bytes: u64| {
+            if cancel_flag.load(Ordering::SeqCst) {
+                return Err(SecDropError::Canceled);
+            }
+            let is_boundary = bytes_processed == 0 || bytes_processed >= total_bytes;
+            let enough_bytes = bytes_processed.saturating_sub(last_emit_bytes) >= 16 * 1024 * 1024;
+            let enough_time = last_emit_at.elapsed() >= Duration::from_millis(250);
+            if !is_boundary && !enough_bytes && !enough_time {
+                return Ok(());
+            }
+            last_emit_at = Instant::now();
+            last_emit_bytes = bytes_processed;
+            progress_handle
+                .emit(
+                    "decrypt-progress",
+                    ProgressPayload {
+                        bytes_processed,
+                        total_bytes,
+                    },
+                )
+                .map_err(|err| {
+                    SecDropError::Io(std::io::Error::new(std::io::ErrorKind::Other, err))
+                })?;
+            Ok(())
+        };
         if let Some(keyfile) = keyfile_path {
-            crypto_decrypt_keyfile(&decrypt_source, &decrypt_output, &keyfile, || {
-                cancel_flag.load(Ordering::SeqCst)
-            })
+            crypto_decrypt_keyfile(
+                &decrypt_source,
+                &decrypt_output,
+                &keyfile,
+                &mut emit_progress,
+                || cancel_flag.load(Ordering::SeqCst),
+            )
         } else {
             let pw = password.ok_or_else(|| SecDropError::Crypto("password required".into()))?;
-            crypto_decrypt(&decrypt_source, &decrypt_output, &pw, || {
-                cancel_flag.load(Ordering::SeqCst)
-            })
+            crypto_decrypt(
+                &decrypt_source,
+                &decrypt_output,
+                &pw,
+                &mut emit_progress,
+                || cancel_flag.load(Ordering::SeqCst),
+            )
         }
     })
     .await
     .map_err(|err| SecDropError::Crypto(format!("decrypt task failed: {}", err)))??;
-    if is_split_volume(Path::new(&path)) {
+    if matches!(source_kind, DecryptSourceKind::SplitFolder) {
         let _ = std::fs::remove_file(&source_path);
     }
     Ok(output_string)
@@ -310,6 +353,28 @@ fn is_split_volume(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum DecryptSourceKind {
+    NormalFile,
+    SplitFolder,
+}
+
+fn decrypt_source_kind(path: &Path) -> Result<DecryptSourceKind, SecDropError> {
+    if path.is_dir() {
+        return Ok(DecryptSourceKind::SplitFolder);
+    }
+    if is_split_volume(path) {
+        return Err(SecDropError::MissingVolumes(
+            crate::split::chunk::split_folder_required_message(),
+        ));
+    }
+    Ok(DecryptSourceKind::NormalFile)
+}
+
+fn split_output_folder(output_path: &Path) -> PathBuf {
+    output_path.to_path_buf()
+}
+
 fn strip_split_suffix(file_name: &str) -> Option<String> {
     let (prefix, ext) = file_name.rsplit_once('.')?;
     if ext.len() == 3 && ext.chars().all(|c| c.is_ascii_digit()) {
@@ -329,6 +394,20 @@ fn split_merge_temp_path(path: &Path) -> PathBuf {
         .unwrap_or_else(|| path.as_os_str())
         .to_string_lossy();
     temp.push(format!("secdrop-merge-{}-{}.enc", file_name, nanos));
+    temp
+}
+
+fn split_source_temp_path(path: &Path) -> PathBuf {
+    let mut temp = std::env::temp_dir();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or_default();
+    let file_name = path
+        .file_name()
+        .unwrap_or_else(|| path.as_os_str())
+        .to_string_lossy();
+    temp.push(format!("secdrop-split-source-{}-{}", file_name, nanos));
     temp
 }
 
@@ -481,6 +560,37 @@ mod tests {
         let path = credential_file_path(input, &output).unwrap();
 
         assert_eq!(path, dir.join("红楼梦.txt-密钥 (1).txt"));
+    }
+
+    #[test]
+    fn split_output_folder_uses_encrypted_output_name() {
+        let output = Path::new("/tmp/secure-drop/video.mov.enc");
+
+        let folder = split_output_folder(output);
+
+        assert_eq!(folder, Path::new("/tmp/secure-drop/video.mov.enc"));
+    }
+
+    #[test]
+    fn decrypt_input_rejects_single_split_volume_file() {
+        let file = Path::new("/tmp/secure-drop/video.mov.enc.001");
+
+        match decrypt_source_kind(file) {
+            Err(SecDropError::MissingVolumes(_)) => {}
+            Err(other) => panic!("expected MissingVolumes, got {}", other),
+            Ok(_) => panic!("expected single split volume rejection"),
+        }
+    }
+
+    #[test]
+    fn decrypt_input_accepts_split_folder() {
+        let dir = unique_test_dir("split-folder-kind").join("video.mov.enc");
+        std::fs::create_dir_all(&dir).unwrap();
+
+        assert!(matches!(
+            decrypt_source_kind(&dir),
+            Ok(DecryptSourceKind::SplitFolder)
+        ));
     }
 
     fn unique_test_dir(name: &str) -> PathBuf {
