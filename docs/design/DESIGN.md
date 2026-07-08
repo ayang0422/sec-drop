@@ -228,7 +228,7 @@ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helveti
 
 ## 10. 窗口规范
 
-- 默认尺寸：900×640px
+- 默认尺寸：900×640px，运行时应用容器填满当前窗口
 - 最小尺寸：600×400px
 - 支持自由缩放
 - 无标题栏菜单，所有操作在主界面完成

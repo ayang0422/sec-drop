@@ -1,8 +1,9 @@
 use crate::crypto::decrypt::decrypt_file as crypto_decrypt;
-use crate::crypto::encrypt::encrypt_file as crypto_encrypt;
+use crate::crypto::encrypt::encrypt_file_with_progress as crypto_encrypt_with_progress;
 use crate::error::SecDropError;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tauri::Emitter;
 
 #[tauri::command]
 pub fn ping(message: String) -> String {
@@ -10,8 +11,13 @@ pub fn ping(message: String) -> String {
 }
 
 #[tauri::command]
+pub fn get_path_info(path: String) -> Result<PathInfo, SecDropError> {
+    path_info(Path::new(&path))
+}
+
+#[tauri::command]
 pub async fn encrypt_file(
-    _app_handle: tauri::AppHandle,
+    app_handle: tauri::AppHandle,
     path: String,
     password: Option<String>,
     _keyfile_path: Option<String>,
@@ -22,7 +28,44 @@ pub async fn encrypt_file(
     let pw = password.ok_or_else(|| SecDropError::Crypto("password required".into()))?;
     let output = encrypt_output_path(Path::new(&path), output_dir);
     let output_string = output.to_string_lossy().to_string();
-    crypto_encrypt(&path, &output_string, &pw)?;
+    let progress_handle = app_handle.clone();
+    let encrypt_path = path.clone();
+    let encrypt_output = output_string.clone();
+    let encrypt_password = pw.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut last_emit_at = Instant::now();
+        let mut last_emit_bytes = 0u64;
+        crypto_encrypt_with_progress(
+            &encrypt_path,
+            &encrypt_output,
+            &encrypt_password,
+            |bytes_processed, total_bytes| {
+                let is_boundary = bytes_processed == 0 || bytes_processed >= total_bytes;
+                let enough_bytes =
+                    bytes_processed.saturating_sub(last_emit_bytes) >= 16 * 1024 * 1024;
+                let enough_time = last_emit_at.elapsed() >= Duration::from_millis(250);
+                if !is_boundary && !enough_bytes && !enough_time {
+                    return Ok(());
+                }
+                last_emit_at = Instant::now();
+                last_emit_bytes = bytes_processed;
+                progress_handle
+                    .emit(
+                        "encrypt-progress",
+                        ProgressPayload {
+                            bytes_processed,
+                            total_bytes,
+                        },
+                    )
+                    .map_err(|err| {
+                        SecDropError::Io(std::io::Error::new(std::io::ErrorKind::Other, err))
+                    })?;
+                Ok(())
+            },
+        )
+    })
+    .await
+    .map_err(|err| SecDropError::Crypto(format!("encrypt task failed: {}", err)))??;
     if save_password_file.unwrap_or(false) {
         write_credential_file(Path::new(&path), &output, &pw)?;
     }
@@ -48,6 +91,28 @@ pub async fn decrypt_file(
 pub struct SplitConfig {
     pub enabled: bool,
     pub volume_size_mb: u64,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PathInfo {
+    pub size: u64,
+    pub is_directory: bool,
+}
+
+#[derive(serde::Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgressPayload {
+    pub bytes_processed: u64,
+    pub total_bytes: u64,
+}
+
+fn path_info(path: &Path) -> Result<PathInfo, SecDropError> {
+    let metadata = std::fs::metadata(path)?;
+    Ok(PathInfo {
+        size: metadata.len(),
+        is_directory: metadata.is_dir(),
+    })
 }
 
 fn write_credential_file(
@@ -187,6 +252,34 @@ mod tests {
         assert!(content.contains("文件名: 红楼梦.txt"));
         assert!(content.contains("加密产物: /tmp/红楼梦.txt.enc"));
         assert!(content.contains("密码: Pw123456!"));
+    }
+
+    #[test]
+    fn path_info_reads_file_size_from_metadata() {
+        let dir = unique_test_dir("path-info-file");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("large.bin");
+        std::fs::write(&file, vec![1u8; 4097]).unwrap();
+
+        let info = path_info(&file).unwrap();
+
+        assert_eq!(
+            info,
+            PathInfo {
+                size: 4097,
+                is_directory: false,
+            }
+        );
+    }
+
+    #[test]
+    fn path_info_marks_directories() {
+        let dir = unique_test_dir("path-info-dir");
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let info = path_info(&dir).unwrap();
+
+        assert!(info.is_directory);
     }
 
     #[test]

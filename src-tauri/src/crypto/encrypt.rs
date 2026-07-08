@@ -1,8 +1,13 @@
-use crate::crypto::format::{write_binary_header, EncHeader, EncMetadata, CredentialMode, AeadAlg, KdfAlg};
-use crate::crypto::key::{derive_key_password, derive_aead_key};
+use crate::crypto::format::{
+    write_binary_header, AeadAlg, CredentialMode, EncHeader, EncMetadata, KdfAlg,
+};
+use crate::crypto::key::{derive_aead_key, derive_key_password};
 use crate::error::SecDropError;
-use aes_gcm::{aead::{Aead, AeadCore, KeyInit, OsRng, Payload}, Aes256Gcm};
 use aes_gcm::aead::generic_array::GenericArray;
+use aes_gcm::{
+    aead::{Aead, AeadCore, KeyInit, OsRng, Payload},
+    Aes256Gcm,
+};
 use rand::RngCore;
 use std::fs;
 use std::io::{Read, Write};
@@ -10,7 +15,23 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const CHUNK_SIZE: usize = 65536;
 
-pub fn encrypt_file(input_path: &str, output_path: &str, password: &str) -> Result<(), SecDropError> {
+pub fn encrypt_file(
+    input_path: &str,
+    output_path: &str,
+    password: &str,
+) -> Result<(), SecDropError> {
+    encrypt_file_with_progress(input_path, output_path, password, |_, _| Ok(()))
+}
+
+pub fn encrypt_file_with_progress<F>(
+    input_path: &str,
+    output_path: &str,
+    password: &str,
+    mut on_progress: F,
+) -> Result<(), SecDropError>
+where
+    F: FnMut(u64, u64) -> Result<(), SecDropError>,
+{
     let mut file_id = [0u8; 32];
     let mut file_salt = [0u8; 32];
     OsRng.fill_bytes(&mut file_id);
@@ -45,8 +66,10 @@ pub fn encrypt_file(input_path: &str, output_path: &str, password: &str) -> Resu
     let original_size = input_meta.len();
     let mut input = fs::File::open(input_path)?;
     let mut output = fs::File::create(output_path)?;
+    let mut processed_size = 0u64;
 
     write_binary_header(&mut output, &header)?;
+    on_progress(processed_size, original_size)?;
 
     let metadata = EncMetadata {
         original_filename: std::path::Path::new(input_path)
@@ -100,6 +123,8 @@ pub fn encrypt_file(input_path: &str, output_path: &str, password: &str) -> Resu
             .map_err(|_| SecDropError::Crypto("chunk encrypt failed".into()))?;
         output.write_all(&nonce)?;
         output.write_all(&ct)?;
+        processed_size += n as u64;
+        on_progress(processed_size, original_size)?;
         chunk_index += 1;
     }
     output.flush()?;
@@ -177,6 +202,31 @@ mod tests {
 
         let out_meta = fs::metadata(&output).unwrap();
         assert!(out_meta.len() > CHUNK_SIZE as u64);
+
+        cleanup(&input);
+        cleanup(&output);
+    }
+
+    #[test]
+    fn test_encrypt_reports_progress_until_complete() {
+        let input = test_path("enc_progress_in");
+        let output = test_path("enc_progress_out");
+        cleanup(&input);
+        cleanup(&output);
+
+        let data = vec![0xEFu8; CHUNK_SIZE + 17];
+        fs::write(&input, &data).unwrap();
+        let mut events = Vec::new();
+
+        encrypt_file_with_progress(&input, &output, "test-password", |processed, total| {
+            events.push((processed, total));
+            Ok(())
+        })
+        .unwrap();
+
+        assert_eq!(events.first(), Some(&(0, data.len() as u64)));
+        assert_eq!(events.last(), Some(&(data.len() as u64, data.len() as u64)));
+        assert!(events.len() >= 3);
 
         cleanup(&input);
         cleanup(&output);

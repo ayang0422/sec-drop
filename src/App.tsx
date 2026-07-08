@@ -10,6 +10,7 @@ import { useAppStore } from './store/app';
 import { useFileDrop } from './hooks/useFileDrop';
 import { useEncrypt } from './hooks/useEncrypt';
 import { useDecrypt } from './hooks/useDecrypt';
+import { formatFileSize } from './lib/formatFileSize';
 
 const ONE_GIB_BYTES = 1024 * 1024 * 1024;
 
@@ -75,7 +76,7 @@ function App() {
                 <div className="filecard-icon" style={{ color: 'var(--accent-info)' }}>📄</div>
                 <div className="filecard-info">
                   <div className="filecard-name">{file?.name}</div>
-                  <div className="filecard-meta">{file ? `${(file.size / 1024 / 1024).toFixed(1)} MB` : ''}</div>
+                  <div className="filecard-meta">{file ? formatFileSize(file.size) : ''}</div>
                 </div>
                 <button className="filecard-remove" onClick={reset}>✕</button>
               </div>

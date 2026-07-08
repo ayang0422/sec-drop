@@ -1,7 +1,12 @@
 import { useEffect } from 'react';
 import { listen } from '@tauri-apps/api/event';
-import { stat } from '@tauri-apps/plugin-fs';
+import { invoke } from '@tauri-apps/api/core';
 import { useAppStore } from '../store/app';
+
+interface PathInfo {
+  size: number;
+  isDirectory: boolean;
+}
 
 export function useFileDrop() {
   const setFile = useAppStore((s) => s.setFile);
@@ -20,7 +25,7 @@ export function useFileDrop() {
         let type: 'file' | 'directory' = 'file';
 
         try {
-          const info = await stat(firstPath);
+          const info = await invoke<PathInfo>('get_path_info', { path: firstPath });
           size = info.size;
           type = info.isDirectory ? 'directory' : 'file';
         } catch {
