@@ -4,6 +4,8 @@ interface SplitConfigProps {
   enabled: boolean;
   volumeSizeMb: number;
   defaultExpanded: boolean;
+  disabled?: boolean;
+  disabledReason?: string;
   onToggle: (enabled: boolean) => void;
   onChangeSize: (sizeMb: number) => void;
 }
@@ -18,6 +20,8 @@ export const SplitConfig: React.FC<SplitConfigProps> = ({
   enabled,
   volumeSizeMb,
   defaultExpanded,
+  disabled = false,
+  disabledReason,
   onToggle,
   onChangeSize,
 }) => {
@@ -37,7 +41,7 @@ export const SplitConfig: React.FC<SplitConfigProps> = ({
       >
         <span>高级设置</span>
         <span className="advanced-settings-summary">
-          {enabled ? `分卷 ${sizeOptions.find((option) => option.value === volumeSizeMb)?.label}` : '可选'}
+          {disabled ? '不可用' : enabled ? `分卷 ${sizeOptions.find((option) => option.value === volumeSizeMb)?.label}` : '可选'}
         </span>
         <span className="advanced-settings-chevron">{expanded ? '⌃' : '⌄'}</span>
       </button>
@@ -50,6 +54,7 @@ export const SplitConfig: React.FC<SplitConfigProps> = ({
               <input
                 type="checkbox"
                 checked={enabled}
+                disabled={disabled}
                 onChange={(e) => onToggle(e.target.checked)}
               />
               <span className="toggle-slider" />
@@ -63,6 +68,7 @@ export const SplitConfig: React.FC<SplitConfigProps> = ({
                   key={option.value}
                   type="button"
                   className={`split-size-option ${volumeSizeMb === option.value ? 'active' : ''}`}
+                  disabled={disabled}
                   onClick={() => onChangeSize(option.value)}
                 >
                   {option.label}
@@ -71,8 +77,8 @@ export const SplitConfig: React.FC<SplitConfigProps> = ({
             </div>
           )}
 
-          <div className="split-hint">
-            降低上传失败后的重试粒度，修改源文件后需要重新上传所有分卷。
+          <div className={`split-hint ${disabled ? 'is-warning' : ''}`}>
+            {disabled && disabledReason ? disabledReason : '降低上传失败后的重试粒度，修改源文件后需要重新上传所有分卷。'}
           </div>
         </div>
       )}

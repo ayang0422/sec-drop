@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { AppStatus, AppMode, Theme, Toast, FileInfo, SplitConfig, CredentialMode, ProgressPayload, Language } from '../types';
+import type { AppStatus, AppMode, Theme, Toast, FileInfo, SplitConfig, CredentialMode, ProgressPayload, Language, NotificationRecord } from '../types';
 
 interface AppState {
   status: AppStatus;
@@ -17,6 +17,9 @@ interface AppState {
   splitConfig: SplitConfig;
   progress: ProgressPayload | null;
   toasts: Toast[];
+  notificationHistory: NotificationRecord[];
+  notificationPanelOpen: boolean;
+  notificationVisibleCount: number;
 
   setStatus: (status: AppStatus) => void;
   setMode: (mode: AppMode) => void;
@@ -34,6 +37,9 @@ interface AppState {
   setProgress: (progress: ProgressPayload | null) => void;
   addToast: (toast: Omit<Toast, 'id'>) => void;
   removeToast: (id: string) => void;
+  toggleNotificationPanel: () => void;
+  showMoreNotifications: () => void;
+  clearNotifications: () => void;
   reset: () => void;
 }
 
@@ -53,6 +59,9 @@ const initialState = {
   splitConfig: { enabled: false, volumeSizeMb: 1000 },
   progress: null,
   toasts: [],
+  notificationHistory: [],
+  notificationPanelOpen: false,
+  notificationVisibleCount: 5,
 };
 
 export const useAppStore = create<AppState>((set) => ({
@@ -74,15 +83,39 @@ export const useAppStore = create<AppState>((set) => ({
     set((state) => ({ splitConfig: { ...state.splitConfig, ...config } })),
   setProgress: (progress) => set({ progress }),
   addToast: (toast) =>
-    set((state) => ({
-      toasts: [
-        ...state.toasts,
-        { ...toast, id: crypto.randomUUID() },
-      ],
-    })),
+    set((state) => {
+      const record = { ...toast, id: crypto.randomUUID(), createdAt: Date.now() };
+      return {
+        toasts: [
+          ...state.toasts,
+          record,
+        ],
+        notificationHistory: [
+          record,
+          ...state.notificationHistory,
+        ],
+      };
+    }),
   removeToast: (id) =>
     set((state) => ({
       toasts: state.toasts.filter((t) => t.id !== id),
     })),
-  reset: () => set(initialState),
+  toggleNotificationPanel: () =>
+    set((state) => ({
+      notificationPanelOpen: !state.notificationPanelOpen,
+      notificationVisibleCount: state.notificationPanelOpen ? state.notificationVisibleCount : 5,
+    })),
+  showMoreNotifications: () =>
+    set((state) => ({
+      notificationVisibleCount: state.notificationVisibleCount + 5,
+    })),
+  clearNotifications: () => set({ notificationHistory: [], notificationVisibleCount: 5 }),
+  reset: () =>
+    set((state) => ({
+      ...initialState,
+      toasts: state.toasts,
+      notificationHistory: state.notificationHistory,
+      notificationPanelOpen: state.notificationPanelOpen,
+      notificationVisibleCount: state.notificationVisibleCount,
+    })),
 }));
