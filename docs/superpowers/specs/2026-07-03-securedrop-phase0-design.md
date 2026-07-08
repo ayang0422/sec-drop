@@ -46,7 +46,7 @@ This directly mirrors what developers will build — React state → DOM transit
 | **F3: 密钥文件解密** | IDLE → drag .enc + .key → auto-match → DECRYPTING → RESULT | `demoFlow('decrypt-keyfile')` |
 | **F4: 解密到指定位置** | UNLOCK → click [解密到...] → system dialog (simulated) → DECRYPTING → RESULT | `demoFlow('decrypt-custom')` |
 | **F5: 文件夹加密** | IDLE → drag folder → "检测到文件夹" toast → CONFIGURE → ENCRYPTING → RESULT | `demoFlow('folder-encrypt')` |
-| **F6: 分卷加密** | CONFIGURE → toggle split → select 1GB → encrypt → .enc.001/.002/.003 → RESULT | `demoFlow('split-encrypt')` |
+| **F6: 分卷加密** | CONFIGURE → toggle split → select 1GB → encrypt → 同名前缀文件夹，内含 .enc.001/.002/.003 → RESULT | `demoFlow('split-encrypt')` |
 
 ## Visual Design System
 
@@ -133,7 +133,7 @@ state = {
 ### Split Volume Workflow (FR-05)
 - Toggle reveals split size dropdown (500MB/1GB/2GB/custom)
 - Help text explains split ≠ incremental sync
-- Result screen shows `.enc.001`, `.enc.002`, `.enc.003` when split enabled
+- Result screen shows a same-prefix split folder containing `.enc.001`, `.enc.002`, `.enc.003` when split enabled
 
 ### Error States (PRD §7)
 - Wrong password → red toast "密码错误或文件已损坏 — AEAD tag 验证失败"
