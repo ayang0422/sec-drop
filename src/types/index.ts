@@ -6,6 +6,8 @@ export type CredentialMode = 'password' | 'keyfile';
 
 export type Theme = 'dark' | 'light';
 
+export type Language = 'zh' | 'en';
+
 export interface Toast {
   id: string;
   type: 'success' | 'error' | 'warning' | 'info';

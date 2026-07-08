@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 
 import { DropZone } from './components/DropZone';
@@ -11,14 +11,15 @@ import { useFileDrop } from './hooks/useFileDrop';
 import { useEncrypt } from './hooks/useEncrypt';
 import { useDecrypt } from './hooks/useDecrypt';
 import { formatFileSize } from './lib/formatFileSize';
+import { t } from './lib/i18n';
 
 const ONE_GIB_BYTES = 1024 * 1024 * 1024;
 
-function sourceDirectoryLabel(path?: string) {
-  if (!path) return '源文件所在目录';
+function sourceDirectoryLabel(path: string | undefined, fallback: string) {
+  if (!path) return fallback;
   const separator = path.includes('\\') ? '\\' : '/';
   const index = path.lastIndexOf(separator);
-  if (index <= 0) return '源文件所在目录';
+  if (index <= 0) return fallback;
   return path.slice(0, index);
 }
 
@@ -26,14 +27,20 @@ function App() {
   const status = useAppStore((s) => s.status);
   const file = useAppStore((s) => s.file);
   const password = useAppStore((s) => s.password);
+  const credentialMode = useAppStore((s) => s.credentialMode);
+  const keyFilePath = useAppStore((s) => s.keyFilePath);
   const progress = useAppStore((s) => s.progress);
   const splitConfig = useAppStore((s) => s.splitConfig);
   const encryptOutputDir = useAppStore((s) => s.encryptOutputDir);
   const decryptOutputDir = useAppStore((s) => s.decryptOutputDir);
+  const theme = useAppStore((s) => s.theme);
+  const language = useAppStore((s) => s.language);
   const toasts = useAppStore((s) => s.toasts);
   const setSplitConfig = useAppStore((s) => s.setSplitConfig);
   const setEncryptOutputDir = useAppStore((s) => s.setEncryptOutputDir);
   const setDecryptOutputDir = useAppStore((s) => s.setDecryptOutputDir);
+  const setTheme = useAppStore((s) => s.setTheme);
+  const setLanguage = useAppStore((s) => s.setLanguage);
   const removeToast = useAppStore((s) => s.removeToast);
   const addToast = useAppStore((s) => s.addToast);
   const reset = useAppStore((s) => s.reset);
@@ -41,7 +48,14 @@ function App() {
   useFileDrop();
   const { startEncrypt, canEncrypt } = useEncrypt();
   const { startDecrypt } = useDecrypt();
-  const canDecrypt = status === 'unlock' && !!file && password.length > 0;
+  const canDecrypt = status === 'unlock' && !!file && (
+    credentialMode === 'keyfile' ? !!keyFilePath : password.length > 0
+  );
+
+  useEffect(() => {
+    document.documentElement.classList.remove('dark', 'light');
+    document.documentElement.classList.add(theme);
+  }, [theme]);
 
   const chooseOutputDir = useCallback(async (mode: 'encrypt' | 'decrypt') => {
     try {
@@ -76,7 +90,9 @@ function App() {
                 <div className="filecard-icon" style={{ color: 'var(--accent-info)' }}>📄</div>
                 <div className="filecard-info">
                   <div className="filecard-name">{file?.name}</div>
-                  <div className="filecard-meta">{file ? formatFileSize(file.size) : ''}</div>
+                  <div className="filecard-meta">
+                    {file?.type === 'directory' ? t(language, 'folderArchiveHint') : file ? formatFileSize(file.size) : ''}
+                  </div>
                 </div>
                 <button className="filecard-remove" onClick={reset}>✕</button>
               </div>
@@ -90,16 +106,16 @@ function App() {
               />
               <div className="output-directory">
                 <div className="output-directory-copy">
-                  <div className="output-directory-label">输出目录</div>
-                  <div className="output-directory-path">{encryptOutputDir ?? sourceDirectoryLabel(file?.path)}</div>
+                <div className="output-directory-label">{t(language, 'outputDir')}</div>
+                  <div className="output-directory-path">{encryptOutputDir ?? sourceDirectoryLabel(file?.path, t(language, 'sourceDir'))}</div>
                 </div>
                 <button className="btn btn-secondary" onClick={() => chooseOutputDir('encrypt')}>
-                  📁 选择
+                  📁 {t(language, 'choose')}
                 </button>
               </div>
               <div className="configure-action">
                 <button className="btn btn-primary btn-large" onClick={startEncrypt} disabled={!canEncrypt}>
-                  🔒 加密
+                  🔒 {t(language, 'encrypt')}
                 </button>
               </div>
             </div>
@@ -113,7 +129,7 @@ function App() {
               <div className="filecard-icon" style={{ color: 'var(--accent-info)' }}>📄</div>
               <div className="filecard-info">
                 <div className="filecard-name">{file?.name}</div>
-                <div className="filecard-meta">正在加密...</div>
+                <div className="filecard-meta">{t(language, 'encrypting')}</div>
               </div>
             </div>
             <ProgressBar
@@ -129,31 +145,34 @@ function App() {
       case 'unlock':
         return (
           <div className="view-container">
-            <div className="mode-badge">🔓 解密模式</div>
+            <div className="mode-badge">🔓 {t(language, 'decryptMode')}</div>
             <div className="filecard">
               <div className="filecard-icon" style={{ color: 'var(--accent-primary)' }}>🔐</div>
               <div className="filecard-info">
                 <div className="filecard-name">{file?.name}</div>
-                <div className="filecard-meta">AES-256-GCM · 密码模式</div>
+                <div className="filecard-meta">
+                  AES-256-GCM · {credentialMode === 'keyfile' ? t(language, 'keyFileMode') : t(language, 'passwordMode')}
+                  {keyFilePath ? ` · ${t(language, 'keyFileAttached')}` : ''}
+                </div>
               </div>
               <button className="filecard-remove" onClick={reset}>✕</button>
             </div>
             <PasswordInput mode="decrypt" />
             <div className="output-directory">
               <div className="output-directory-copy">
-                <div className="output-directory-label">输出目录</div>
-                <div className="output-directory-path">{decryptOutputDir ?? sourceDirectoryLabel(file?.path)}</div>
+                <div className="output-directory-label">{t(language, 'outputDir')}</div>
+                <div className="output-directory-path">{decryptOutputDir ?? sourceDirectoryLabel(file?.path, t(language, 'sourceDir'))}</div>
               </div>
               <button className="btn btn-secondary" onClick={() => chooseOutputDir('decrypt')}>
-                📁 选择
+                📁 {t(language, 'choose')}
               </button>
             </div>
             <div className="button-row" style={{ marginTop: 'var(--space-md)' }}>
               <button className="btn btn-primary btn-large" onClick={startDecrypt} disabled={!canDecrypt}>
-                🔓 解密
+                🔓 {t(language, 'decrypt')}
               </button>
               <button className="btn btn-secondary btn-large" onClick={reset}>
-                放弃解密
+                {t(language, 'cancelDecrypt')}
               </button>
             </div>
           </div>
@@ -166,7 +185,7 @@ function App() {
               <div className="filecard-icon" style={{ color: 'var(--accent-primary)' }}>🔐</div>
               <div className="filecard-info">
                 <div className="filecard-name">{file?.name}</div>
-                <div className="filecard-meta">正在解密...</div>
+                <div className="filecard-meta">{t(language, 'decrypting')}</div>
               </div>
             </div>
             <ProgressBar
@@ -182,10 +201,10 @@ function App() {
         return (
           <div className="view-container">
             <div className="result-icon success">✓</div>
-            <div className="result-title">操作完成</div>
+            <div className="result-title">{t(language, 'done')}</div>
             <div className="result-subtitle">{file?.name}</div>
             <div className="button-row" style={{ marginTop: 'var(--space-lg)' }}>
-              <button className="btn btn-primary" onClick={reset}>继续</button>
+              <button className="btn btn-primary" onClick={reset}>{t(language, 'continue')}</button>
             </div>
           </div>
         );
@@ -193,12 +212,25 @@ function App() {
   };
 
   return (
-    <div className="app-window">
+    <div className={`app-window ${theme}`}>
       <div className="titlebar" data-tauri-drag-region>
         <div className="titlebar-left" />
         <div className="titlebar-right">
-          <button className="titlebar-btn" title="帮助">?</button>
-          <button className="titlebar-btn" title="切换主题">🌙</button>
+          <button className="titlebar-btn" title={t(language, 'help')}>?</button>
+          <button
+            className="titlebar-btn"
+            title={t(language, 'language')}
+            onClick={() => setLanguage(language === 'zh' ? 'en' : 'zh')}
+          >
+            {language === 'zh' ? '中' : 'EN'}
+          </button>
+          <button
+            className="titlebar-btn"
+            title={t(language, 'theme')}
+            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+          >
+            {theme === 'dark' ? '☾' : '☀'}
+          </button>
         </div>
       </div>
 

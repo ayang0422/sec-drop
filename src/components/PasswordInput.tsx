@@ -9,9 +9,12 @@ export const PasswordInput: React.FC<PasswordInputProps> = ({ mode }) => {
   const password = useAppStore((s) => s.password);
   const score = useAppStore((s) => s.passwordScore);
   const savePasswordFile = useAppStore((s) => s.savePasswordFile);
+  const credentialMode = useAppStore((s) => s.credentialMode);
+  const keyFilePath = useAppStore((s) => s.keyFilePath);
   const setPassword = useAppStore((s) => s.setPassword);
   const setScore = useAppStore((s) => s.setPasswordScore);
   const setSavePasswordFile = useAppStore((s) => s.setSavePasswordFile);
+  const setCredentialMode = useAppStore((s) => s.setCredentialMode);
   const addToast = useAppStore((s) => s.addToast);
   const [show, setShow] = useState(false);
 
@@ -47,13 +50,37 @@ export const PasswordInput: React.FC<PasswordInputProps> = ({ mode }) => {
 
   return (
     <div className="password-section">
-      <div className="password-wrapper">
-        <input type={show ? 'text' : 'password'} className="password-input" value={password}
-          onChange={(e) => updateStrength(e.target.value)}
-          placeholder={isEncrypt ? '输入加密密码...' : '输入解密密码...'} />
-        <button className="password-toggle" onClick={() => setShow(!show)}>{show ? '🙈' : '👁'}</button>
-      </div>
-      {isEncrypt && password.length > 0 && (
+      {isEncrypt && (
+        <div className="credential-switch" role="tablist" aria-label="凭证模式">
+          <button
+            className={credentialMode === 'password' ? 'active' : ''}
+            onClick={() => setCredentialMode('password')}
+            type="button"
+          >
+            密码模式
+          </button>
+          <button
+            className={credentialMode === 'keyfile' ? 'active' : ''}
+            onClick={() => setCredentialMode('keyfile')}
+            type="button"
+          >
+            .key 模式
+          </button>
+        </div>
+      )}
+      {credentialMode === 'password' ? (
+        <div className="password-wrapper">
+          <input type={show ? 'text' : 'password'} className="password-input" value={password}
+            onChange={(e) => updateStrength(e.target.value)}
+            placeholder={isEncrypt ? '输入加密密码...' : '输入解密密码...'} />
+          <button className="password-toggle" onClick={() => setShow(!show)}>{show ? '🙈' : '👁'}</button>
+        </div>
+      ) : (
+        <div className="keyfile-callout">
+          {isEncrypt ? '加密时会在 .enc 同目录生成 raw 32 bytes .key 文件' : keyFilePath ? `已附加: ${keyFilePath}` : '请同时拖入匹配的 .key 密钥文件'}
+        </div>
+      )}
+      {isEncrypt && credentialMode === 'password' && password.length > 0 && (
         <>
           <div className="strength-meter">
             {[0, 1, 2, 3].map((i) => (
@@ -66,7 +93,7 @@ export const PasswordInput: React.FC<PasswordInputProps> = ({ mode }) => {
           </div>
         </>
       )}
-      {isEncrypt && (
+      {isEncrypt && credentialMode === 'password' && (
         <>
           <div className="button-row" style={{ marginTop: 'var(--space-sm)' }}>
             <button className="btn btn-secondary" onClick={generate}>🎲 生成随机密码</button>
@@ -78,7 +105,7 @@ export const PasswordInput: React.FC<PasswordInputProps> = ({ mode }) => {
                 checked={savePasswordFile}
                 onChange={(e) => setSavePasswordFile(e.target.checked)}
               />
-              <span>保存密钥文件</span>
+              <span>同步保存密码凭证 .txt</span>
             </label>
           </div>
         </>

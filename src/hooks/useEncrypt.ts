@@ -12,6 +12,7 @@ interface EncryptProgressEvent {
 export function useEncrypt() {
   const file = useAppStore((s) => s.file);
   const password = useAppStore((s) => s.password);
+  const credentialMode = useAppStore((s) => s.credentialMode);
   const savePasswordFile = useAppStore((s) => s.savePasswordFile);
   const outputDir = useAppStore((s) => s.encryptOutputDir);
   const splitConfig = useAppStore((s) => s.splitConfig);
@@ -19,7 +20,7 @@ export function useEncrypt() {
   const setProgress = useAppStore((s) => s.setProgress);
   const addToast = useAppStore((s) => s.addToast);
 
-  const canEncrypt = password.length >= 8;
+  const canEncrypt = credentialMode === 'keyfile' || password.length >= 8;
 
   const startEncrypt = useCallback(async () => {
     if (!file || !canEncrypt) return;
@@ -41,10 +42,10 @@ export function useEncrypt() {
     try {
       const result = await invoke<string>('encrypt_file', {
         path: file.path,
-        password,
+        password: credentialMode === 'password' ? password : null,
         keyfilePath: null,
         splitConfig: toTauriSplitConfig(splitConfig),
-        savePasswordFile,
+        savePasswordFile: credentialMode === 'password' ? savePasswordFile : false,
         outputDir,
       });
       addToast({ type: 'success', message: `加密完成: ${result}` });
@@ -57,7 +58,7 @@ export function useEncrypt() {
     } finally {
       unlisten();
     }
-  }, [file, password, splitConfig, savePasswordFile, outputDir, canEncrypt, setStatus, setProgress, addToast]);
+  }, [file, password, credentialMode, splitConfig, savePasswordFile, outputDir, canEncrypt, setStatus, setProgress, addToast]);
 
   return { startEncrypt, canEncrypt };
 }

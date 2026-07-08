@@ -1,12 +1,14 @@
 import { create } from 'zustand';
-import type { AppStatus, AppMode, Theme, Toast, FileInfo, SplitConfig, CredentialMode, ProgressPayload } from '../types';
+import type { AppStatus, AppMode, Theme, Toast, FileInfo, SplitConfig, CredentialMode, ProgressPayload, Language } from '../types';
 
 interface AppState {
   status: AppStatus;
   mode: AppMode;
   theme: Theme;
+  language: Language;
   credentialMode: CredentialMode;
   file: FileInfo | null;
+  keyFilePath: string | null;
   password: string;
   passwordScore: number;
   savePasswordFile: boolean;
@@ -19,8 +21,10 @@ interface AppState {
   setStatus: (status: AppStatus) => void;
   setMode: (mode: AppMode) => void;
   setTheme: (theme: Theme) => void;
+  setLanguage: (language: Language) => void;
   setCredentialMode: (cm: CredentialMode) => void;
   setFile: (file: FileInfo | null) => void;
+  setKeyFilePath: (path: string | null) => void;
   setPassword: (pw: string) => void;
   setPasswordScore: (score: number) => void;
   setSavePasswordFile: (save: boolean) => void;
@@ -37,8 +41,10 @@ const initialState = {
   status: 'idle' as AppStatus,
   mode: 'encrypt' as AppMode,
   theme: 'dark' as Theme,
+  language: 'zh' as Language,
   credentialMode: 'password' as CredentialMode,
   file: null,
+  keyFilePath: null,
   password: '',
   passwordScore: 0,
   savePasswordFile: false,
@@ -55,8 +61,10 @@ export const useAppStore = create<AppState>((set) => ({
   setStatus: (status) => set({ status }),
   setMode: (mode) => set({ mode }),
   setTheme: (theme) => set({ theme }),
+  setLanguage: (language) => set({ language }),
   setCredentialMode: (credentialMode) => set({ credentialMode }),
   setFile: (file) => set({ file }),
+  setKeyFilePath: (keyFilePath) => set({ keyFilePath }),
   setPassword: (password) => set({ password }),
   setPasswordScore: (passwordScore) => set({ passwordScore }),
   setSavePasswordFile: (savePasswordFile) => set({ savePasswordFile }),

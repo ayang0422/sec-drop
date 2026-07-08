@@ -12,6 +12,8 @@ export function useFileDrop() {
   const setFile = useAppStore((s) => s.setFile);
   const setMode = useAppStore((s) => s.setMode);
   const setStatus = useAppStore((s) => s.setStatus);
+  const setKeyFilePath = useAppStore((s) => s.setKeyFilePath);
+  const setCredentialMode = useAppStore((s) => s.setCredentialMode);
 
   useEffect(() => {
     const setup = async () => {
@@ -19,8 +21,10 @@ export function useFileDrop() {
         const paths = event.payload.paths;
         if (paths.length === 0) return;
 
-        const firstPath = paths[0];
-        const isEncFile = firstPath.endsWith('.enc');
+        const encPath = paths.find((path) => path.endsWith('.enc') || /\.\d{3}$/.test(path));
+        const keyPath = paths.find((path) => path.endsWith('.key'));
+        const firstPath = encPath ?? paths[0];
+        const isEncFile = firstPath.endsWith('.enc') || /\.\d{3}$/.test(firstPath);
         let size = 0;
         let type: 'file' | 'directory' = 'file';
 
@@ -42,9 +46,13 @@ export function useFileDrop() {
 
         if (isEncFile) {
           setMode('decrypt');
+          setCredentialMode(keyPath ? 'keyfile' : 'password');
+          setKeyFilePath(keyPath ?? null);
           setStatus('unlock');
         } else {
           setMode('encrypt');
+          setCredentialMode('password');
+          setKeyFilePath(null);
           setStatus('configure');
         }
       });
@@ -56,5 +64,5 @@ export function useFileDrop() {
     return () => {
       cleanup.then((fn) => fn && fn());
     };
-  }, [setFile, setMode, setStatus]);
+  }, [setFile, setMode, setStatus, setKeyFilePath, setCredentialMode]);
 }
