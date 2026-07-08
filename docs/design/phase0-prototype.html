@@ -352,6 +352,47 @@ body {
   max-width: 400px;
 }
 
+.credential-switch {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-xs);
+  padding: var(--space-xs);
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+}
+
+.credential-switch button {
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.credential-switch button.active {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-button);
+}
+
+.keyfile-callout {
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
 .password-wrapper {
   position: relative;
   width: 100%;
@@ -924,6 +965,7 @@ body {
     <div class="titlebar-left"></div>
     <div class="titlebar-right">
       <button class="titlebar-btn" id="helpBtn" title="帮助">?</button>
+      <button class="titlebar-btn" id="languageBtn" title="切换语言">中</button>
       <button class="titlebar-btn" id="themeBtn" title="切换主题">🌙</button>
     </div>
   </div>
@@ -936,7 +978,7 @@ body {
       <div class="dropzone" id="dropzoneIdle" onclick="handleDropZoneClick('file')">
         <div class="dropzone-icon">📁</div>
         <div class="dropzone-title">拖入文件或文件夹开始加密</div>
-        <div class="dropzone-subtitle">支持任意文件类型和大小</div>
+        <div class="dropzone-subtitle">支持任意文件类型、文件夹和分卷</div>
         <div class="dropzone-hint">端到端加密 · 零知识架构 · 完全本地运行</div>
       </div>
       <div class="drag-indicator">💡 点击上方区域模拟拖入文件</div>
@@ -955,6 +997,10 @@ body {
 
       <div class="configure-scroll">
         <div class="password-section">
+          <div class="credential-switch" role="tablist" aria-label="凭证模式">
+            <button class="active" type="button">密码模式</button>
+            <button type="button">.key 模式</button>
+          </div>
           <div class="password-wrapper">
             <input type="password" class="password-input" id="passwordInput"
                    placeholder="输入加密密码..." oninput="updateStrength()">
@@ -977,7 +1023,7 @@ body {
         <div class="gate-section" style="margin-top: var(--space-md);">
           <label class="checkbox-row">
             <input type="checkbox" id="saveKeyFileCheck">
-            <span>保存密钥文件</span>
+            <span>同步保存密码凭证 .txt</span>
           </label>
         </div>
 
@@ -1003,7 +1049,7 @@ body {
               <button class="split-size-option" data-size="2000" onclick="selectSplitSize(2000)">2 GB</button>
             </div>
             <div class="split-hint">
-              降低上传失败后的重试粒度，修改源文件后需要重新上传所有分卷。
+              输出 .enc.001、.enc.002...；拖入任意分卷时自动扫描同目录，缺失分卷会硬失败。
             </div>
           </div>
         </div>
@@ -1086,7 +1132,7 @@ body {
         <div class="filecard-icon enc">🔐</div>
         <div class="filecard-info">
           <div class="filecard-name" id="unlockFileName">video.mov.enc</div>
-          <div class="filecard-meta">2.1 GB · AES-256-GCM · 密码模式</div>
+          <div class="filecard-meta">2.1 GB · AES-256-GCM · 密码模式 / .key 模式</div>
         </div>
         <button class="filecard-remove" onclick="transitionTo('idle')" title="移除">✕</button>
       </div>
@@ -1097,6 +1143,7 @@ body {
                  placeholder="输入解密密码...">
           <button class="password-toggle" onclick="toggleDecryptPassword()">👁</button>
         </div>
+        <div class="keyfile-callout">.key 模式下请同时拖入匹配的 raw 32 bytes .key 密钥文件</div>
       </div>
 
       <div class="output-directory">
