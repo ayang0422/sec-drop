@@ -1,15 +1,152 @@
 use crate::error::SecDropError;
+use std::io::{Cursor, Read, Write};
+use std::path::{Path, PathBuf};
 
 pub fn split_write<R: std::io::Read>(
-    reader: R,
+    mut reader: R,
     output_prefix: &str,
     volume_size: u64,
 ) -> Result<Vec<String>, SecDropError> {
-    let _ = (reader, output_prefix, volume_size);
-    todo!("split_write not yet implemented")
+    if volume_size == 0 {
+        return Err(SecDropError::Format(
+            "volume_size must be greater than zero".into(),
+        ));
+    }
+
+    let mut volumes = Vec::new();
+    let mut index = 1u32;
+    loop {
+        let path = format!("{}.{:03}", output_prefix, index);
+        let mut output = std::fs::File::create(&path)?;
+        let written = copy_limited(&mut reader, &mut output, volume_size)?;
+        if written == 0 {
+            let _ = std::fs::remove_file(&path);
+            break;
+        }
+        output.flush()?;
+        volumes.push(path);
+        index += 1;
+        if written < volume_size {
+            break;
+        }
+    }
+    Ok(volumes)
 }
 
 pub fn merge_read(volume_pattern: &str) -> Result<Box<dyn std::io::Read + Send>, SecDropError> {
-    let _ = volume_pattern;
-    todo!("merge_read not yet implemented")
+    let first = Path::new(volume_pattern);
+    let (prefix, _) = split_prefix_and_index(first)?;
+    let mut bytes = Vec::new();
+    let mut expected = 1u32;
+    loop {
+        let volume = PathBuf::from(format!("{}.{:03}", prefix, expected));
+        if !volume.exists() {
+            if expected == 1 {
+                return Err(SecDropError::MissingVolumes(format!(
+                    "missing first volume: {}",
+                    volume.display()
+                )));
+            }
+            break;
+        }
+        bytes.extend_from_slice(&std::fs::read(&volume)?);
+        expected += 1;
+    }
+
+    let sibling_next = PathBuf::from(format!("{}.{:03}", prefix, expected + 1));
+    if sibling_next.exists() {
+        return Err(SecDropError::MissingVolumes(format!(
+            "missing volume {} before {}",
+            expected,
+            sibling_next.display()
+        )));
+    }
+
+    Ok(Box::new(Cursor::new(bytes)))
+}
+
+fn copy_limited<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    limit: u64,
+) -> Result<u64, SecDropError> {
+    let mut remaining = limit;
+    let mut written = 0u64;
+    let mut buf = vec![0u8; 64 * 1024];
+    while remaining > 0 {
+        let max = std::cmp::min(buf.len() as u64, remaining) as usize;
+        let n = reader.read(&mut buf[..max])?;
+        if n == 0 {
+            break;
+        }
+        writer.write_all(&buf[..n])?;
+        written += n as u64;
+        remaining -= n as u64;
+    }
+    Ok(written)
+}
+
+fn split_prefix_and_index(path: &Path) -> Result<(String, u32), SecDropError> {
+    let raw = path.to_string_lossy();
+    let (prefix, index) = raw
+        .rsplit_once('.')
+        .ok_or_else(|| SecDropError::Format("split volume must end with .NNN".into()))?;
+    if index.len() != 3 || !index.chars().all(|c| c.is_ascii_digit()) {
+        return Err(SecDropError::Format(
+            "split volume must end with .NNN".into(),
+        ));
+    }
+    let parsed = index
+        .parse::<u32>()
+        .map_err(|err| SecDropError::Format(format!("split volume index: {}", err)))?;
+    Ok((prefix.to_string(), parsed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn split_write_and_merge_read_roundtrip_in_index_order() {
+        let dir = unique_test_dir("split-roundtrip");
+        std::fs::create_dir_all(&dir).unwrap();
+        let prefix = dir.join("movie.bin.enc");
+        let data = b"abcdefghijklmnop";
+
+        let volumes = split_write(&data[..], &prefix.to_string_lossy(), 6).unwrap();
+        let mut merged = merge_read(&volumes[1]).unwrap();
+        let mut restored = Vec::new();
+        merged.read_to_end(&mut restored).unwrap();
+
+        assert_eq!(volumes.len(), 3);
+        assert_eq!(restored, data);
+    }
+
+    #[test]
+    fn merge_read_rejects_missing_middle_volume() {
+        let dir = unique_test_dir("split-missing");
+        std::fs::create_dir_all(&dir).unwrap();
+        let prefix = dir.join("movie.bin.enc");
+        let data = b"abcdefghijklmnop";
+
+        let volumes = split_write(&data[..], &prefix.to_string_lossy(), 6).unwrap();
+        std::fs::remove_file(&volumes[1]).unwrap();
+
+        match merge_read(&volumes[0]) {
+            Err(SecDropError::MissingVolumes(_)) => {}
+            Err(other) => panic!("expected MissingVolumes, got {}", other),
+            Ok(_) => panic!("expected missing volume failure"),
+        }
+    }
+
+    fn unique_test_dir(name: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!("secdrop-{}-{}", name, nanos))
+    }
 }

@@ -1,5 +1,10 @@
-use crate::crypto::decrypt::decrypt_file as crypto_decrypt;
-use crate::crypto::encrypt::encrypt_file_with_progress as crypto_encrypt_with_progress;
+use crate::crypto::decrypt::{
+    decrypt_file as crypto_decrypt, decrypt_file_with_keyfile as crypto_decrypt_keyfile,
+};
+use crate::crypto::encrypt::{
+    encrypt_keyfile as crypto_encrypt_keyfile,
+    encrypt_path_with_progress as crypto_encrypt_with_progress,
+};
 use crate::error::SecDropError;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -20,54 +25,87 @@ pub async fn encrypt_file(
     app_handle: tauri::AppHandle,
     path: String,
     password: Option<String>,
-    _keyfile_path: Option<String>,
-    _split_config: Option<SplitConfig>,
+    keyfile_path: Option<String>,
+    split_config: Option<SplitConfig>,
     save_password_file: Option<bool>,
     output_dir: Option<String>,
 ) -> Result<String, SecDropError> {
-    let pw = password.ok_or_else(|| SecDropError::Crypto("password required".into()))?;
     let output = encrypt_output_path(Path::new(&path), output_dir);
     let output_string = output.to_string_lossy().to_string();
-    let progress_handle = app_handle.clone();
-    let encrypt_path = path.clone();
-    let encrypt_output = output_string.clone();
-    let encrypt_password = pw.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut last_emit_at = Instant::now();
-        let mut last_emit_bytes = 0u64;
-        crypto_encrypt_with_progress(
-            &encrypt_path,
-            &encrypt_output,
-            &encrypt_password,
-            |bytes_processed, total_bytes| {
-                let is_boundary = bytes_processed == 0 || bytes_processed >= total_bytes;
-                let enough_bytes =
-                    bytes_processed.saturating_sub(last_emit_bytes) >= 16 * 1024 * 1024;
-                let enough_time = last_emit_at.elapsed() >= Duration::from_millis(250);
-                if !is_boundary && !enough_bytes && !enough_time {
-                    return Ok(());
-                }
-                last_emit_at = Instant::now();
-                last_emit_bytes = bytes_processed;
-                progress_handle
-                    .emit(
-                        "encrypt-progress",
-                        ProgressPayload {
-                            bytes_processed,
-                            total_bytes,
-                        },
-                    )
-                    .map_err(|err| {
-                        SecDropError::Io(std::io::Error::new(std::io::ErrorKind::Other, err))
-                    })?;
-                Ok(())
-            },
-        )
-    })
-    .await
-    .map_err(|err| SecDropError::Crypto(format!("encrypt task failed: {}", err)))??;
+    let password_for_credential = password.clone();
+    match password {
+        Some(pw) => {
+            let progress_handle = app_handle.clone();
+            let encrypt_path = path.clone();
+            let encrypt_output = output_string.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let mut last_emit_at = Instant::now();
+                let mut last_emit_bytes = 0u64;
+                crypto_encrypt_with_progress(
+                    &encrypt_path,
+                    &encrypt_output,
+                    &pw,
+                    |bytes_processed, total_bytes| {
+                        let is_boundary = bytes_processed == 0 || bytes_processed >= total_bytes;
+                        let enough_bytes =
+                            bytes_processed.saturating_sub(last_emit_bytes) >= 16 * 1024 * 1024;
+                        let enough_time = last_emit_at.elapsed() >= Duration::from_millis(250);
+                        if !is_boundary && !enough_bytes && !enough_time {
+                            return Ok(());
+                        }
+                        last_emit_at = Instant::now();
+                        last_emit_bytes = bytes_processed;
+                        progress_handle
+                            .emit(
+                                "encrypt-progress",
+                                ProgressPayload {
+                                    bytes_processed,
+                                    total_bytes,
+                                },
+                            )
+                            .map_err(|err| {
+                                SecDropError::Io(std::io::Error::new(
+                                    std::io::ErrorKind::Other,
+                                    err,
+                                ))
+                            })?;
+                        Ok(())
+                    },
+                )
+            })
+            .await
+            .map_err(|err| SecDropError::Crypto(format!("encrypt task failed: {}", err)))??;
+        }
+        None => {
+            let key_path = keyfile_path
+                .map(PathBuf::from)
+                .unwrap_or_else(|| output.with_extension("key"));
+            let encrypt_path = path.clone();
+            let encrypt_output = output_string.clone();
+            let encrypt_key = key_path.to_string_lossy().to_string();
+            tauri::async_runtime::spawn_blocking(move || {
+                crypto_encrypt_keyfile(&encrypt_path, &encrypt_output, &encrypt_key)
+            })
+            .await
+            .map_err(|err| SecDropError::Crypto(format!("encrypt task failed: {}", err)))??;
+        }
+    }
     if save_password_file.unwrap_or(false) {
-        write_credential_file(Path::new(&path), &output, &pw)?;
+        if let Some(pw) = password_for_credential {
+            write_credential_file(Path::new(&path), &output, &pw)?;
+        }
+    }
+    if split_config
+        .as_ref()
+        .map(|config| config.enabled)
+        .unwrap_or(false)
+    {
+        let config = split_config.unwrap();
+        let volume_size = config.volume_size_mb * 1024 * 1024;
+        let data = std::fs::File::open(&output)?;
+        let volumes = crate::split::chunk::split_write(data, &output_string, volume_size)?;
+        std::fs::remove_file(&output)?;
+        return Ok(volumes.join("\n"));
     }
     Ok(output_string)
 }
@@ -77,13 +115,31 @@ pub async fn decrypt_file(
     _app_handle: tauri::AppHandle,
     path: String,
     password: Option<String>,
-    _keyfile_path: Option<String>,
+    keyfile_path: Option<String>,
     output_dir: Option<String>,
 ) -> Result<String, SecDropError> {
-    let pw = password.ok_or_else(|| SecDropError::Crypto("password required".into()))?;
     let output = decrypt_output_path(Path::new(&path), output_dir);
     let output_string = output.to_string_lossy().to_string();
-    crypto_decrypt(&path, &output_string, &pw)?;
+    let decrypt_input;
+    let source_path = if is_split_volume(Path::new(&path)) {
+        let mut merged = crate::split::chunk::merge_read(&path)?;
+        let temp = split_merge_temp_path(Path::new(&path));
+        let mut temp_file = std::fs::File::create(&temp)?;
+        std::io::copy(&mut merged, &mut temp_file)?;
+        decrypt_input = temp;
+        decrypt_input.to_string_lossy().to_string()
+    } else {
+        path.clone()
+    };
+    if let Some(keyfile) = keyfile_path {
+        crypto_decrypt_keyfile(&source_path, &output_string, &keyfile)?;
+    } else {
+        let pw = password.ok_or_else(|| SecDropError::Crypto("password required".into()))?;
+        crypto_decrypt(&source_path, &output_string, &pw)?;
+    }
+    if is_split_volume(Path::new(&path)) {
+        let _ = std::fs::remove_file(&source_path);
+    }
     Ok(output_string)
 }
 
@@ -167,10 +223,11 @@ fn decrypt_output_path(input_path: &Path, output_dir: Option<String>) -> PathBuf
         .unwrap_or_else(|| input_path.as_os_str())
         .to_string_lossy()
         .to_string();
-    let output_name = file_name
+    let normalized_name = strip_split_suffix(&file_name).unwrap_or(file_name);
+    let output_name = normalized_name
         .strip_suffix(".enc")
         .map(String::from)
-        .unwrap_or_else(|| format!("{}.dec", file_name));
+        .unwrap_or_else(|| format!("{}.dec", normalized_name));
     let candidate = if let Some(dir) = output_dir {
         PathBuf::from(dir).join(output_name)
     } else {
@@ -180,6 +237,35 @@ fn decrypt_output_path(input_path: &Path, output_dir: Option<String>) -> PathBuf
         }
     };
     available_output_path(&candidate)
+}
+
+fn is_split_volume(path: &Path) -> bool {
+    path.to_string_lossy()
+        .rsplit_once('.')
+        .map(|(_, ext)| ext.len() == 3 && ext.chars().all(|c| c.is_ascii_digit()))
+        .unwrap_or(false)
+}
+
+fn strip_split_suffix(file_name: &str) -> Option<String> {
+    let (prefix, ext) = file_name.rsplit_once('.')?;
+    if ext.len() == 3 && ext.chars().all(|c| c.is_ascii_digit()) {
+        return Some(prefix.to_string());
+    }
+    None
+}
+
+fn split_merge_temp_path(path: &Path) -> PathBuf {
+    let mut temp = std::env::temp_dir();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or_default();
+    let file_name = path
+        .file_name()
+        .unwrap_or_else(|| path.as_os_str())
+        .to_string_lossy();
+    temp.push(format!("secdrop-merge-{}-{}.enc", file_name, nanos));
+    temp
 }
 
 fn available_output_path(candidate: &Path) -> PathBuf {

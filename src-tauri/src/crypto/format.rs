@@ -1,6 +1,6 @@
+use crate::error::SecDropError;
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
-use crate::error::SecDropError;
 
 pub const MAGIC: &[u8; 4] = b"SDRP";
 pub const FORMAT_VERSION: u8 = 1;
@@ -48,10 +48,15 @@ pub struct EncMetadata {
     pub is_archive: bool,
 }
 
-pub fn write_binary_header<W: Write>(writer: &mut W, header: &EncHeader) -> Result<(), SecDropError> {
+pub fn write_binary_header<W: Write>(
+    writer: &mut W,
+    header: &EncHeader,
+) -> Result<(), SecDropError> {
     let header_json = serde_json::to_vec(header)
         .map_err(|e| SecDropError::Format(format!("header serialize: {}", e)))?;
-    let header_len: u16 = header_json.len().try_into()
+    let header_len: u16 = header_json
+        .len()
+        .try_into()
         .map_err(|_| SecDropError::Format("header too large".into()))?;
     writer.write_all(MAGIC)?;
     writer.write_all(&[FORMAT_VERSION])?;
@@ -66,15 +71,22 @@ pub fn write_binary_header<W: Write>(writer: &mut W, header: &EncHeader) -> Resu
 pub fn read_binary_header<R: Read>(reader: &mut R) -> Result<(EncHeader, Vec<u8>), SecDropError> {
     let mut prefix = [0u8; 10];
     reader.read_exact(&mut prefix)?;
-    if prefix[0..4] != *MAGIC { return Err(SecDropError::Format("invalid magic bytes".into())); }
-    if prefix[4] != FORMAT_VERSION { return Err(SecDropError::Format(format!("unsupported version: {}, expected {}", prefix[4], FORMAT_VERSION))); }
+    if prefix[0..4] != *MAGIC {
+        return Err(SecDropError::Format("invalid magic bytes".into()));
+    }
+    if prefix[4] != FORMAT_VERSION {
+        return Err(SecDropError::Format(format!(
+            "unsupported version: {}, expected {}",
+            prefix[4], FORMAT_VERSION
+        )));
+    }
     let header_len = u16::from_le_bytes([prefix[8], prefix[9]]) as usize;
     let mut header_json = vec![0u8; header_len];
     reader.read_exact(&mut header_json)?;
-    let header: EncHeader = serde_json::from_slice(&header_json).map_err(|e| SecDropError::Format(format!("header deserialize: {}", e)))?;
+    let header: EncHeader = serde_json::from_slice(&header_json)
+        .map_err(|e| SecDropError::Format(format!("header deserialize: {}", e)))?;
     Ok((header, header_json))
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -82,14 +94,26 @@ mod tests {
     use std::io::Cursor;
 
     fn make_test_header() -> EncHeader {
-        EncHeader { file_id: [0u8; 32], file_salt: [1u8; 32], kdf_salt: Some([2u8; 32]),
-            credential_mode: CredentialMode::Password, aead_alg: AeadAlg::Aes256Gcm, kdf_alg: KdfAlg::Argon2id,
-            argon2_mem_cost: Some(65536), argon2_time_cost: Some(3), argon2_parallelism: Some(4),
-            split_total_volumes: None, split_volume_index: None, split_volume_size: None,
-            created_at: "2026-07-03T00:00:00Z".to_string(), header_schema_version: 1 }
+        EncHeader {
+            file_id: [0u8; 32],
+            file_salt: [1u8; 32],
+            kdf_salt: Some([2u8; 32]),
+            credential_mode: CredentialMode::Password,
+            aead_alg: AeadAlg::Aes256Gcm,
+            kdf_alg: KdfAlg::Argon2id,
+            argon2_mem_cost: Some(65536),
+            argon2_time_cost: Some(3),
+            argon2_parallelism: Some(4),
+            split_total_volumes: None,
+            split_volume_index: None,
+            split_volume_size: None,
+            created_at: "2026-07-03T00:00:00Z".to_string(),
+            header_schema_version: 1,
+        }
     }
 
-    #[test] fn test_write_read_header_roundtrip() {
+    #[test]
+    fn test_write_read_header_roundtrip() {
         let header = make_test_header();
         let mut buf = Vec::new();
         write_binary_header(&mut buf, &header).unwrap();
@@ -97,17 +121,20 @@ mod tests {
         assert_eq!(header.file_id, recovered.file_id);
     }
 
-    #[test] fn test_magic_mismatch_rejected() {
+    #[test]
+    fn test_magic_mismatch_rejected() {
         let buf = vec![b'B', b'A', b'D', 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8];
         assert!(read_binary_header(&mut Cursor::new(&buf)).is_err());
     }
 
-    #[test] fn test_version_mismatch_rejected() {
+    #[test]
+    fn test_version_mismatch_rejected() {
         let buf = vec![b'S', b'D', b'R', b'P', 99u8, 0u8, 0u8, 0u8, 0u8, 0u8];
         assert!(read_binary_header(&mut Cursor::new(&buf)).is_err());
     }
 
-    #[test] fn test_header_truncated_rejected() {
+    #[test]
+    fn test_header_truncated_rejected() {
         let buf = vec![b'S', b'D', b'R', b'P', 1u8];
         assert!(read_binary_header(&mut Cursor::new(&buf)).is_err());
     }

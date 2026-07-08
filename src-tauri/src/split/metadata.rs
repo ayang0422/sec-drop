@@ -1,5 +1,5 @@
-use serde::{Deserialize, Serialize};
 use crate::error::SecDropError;
+use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct SplitMeta {

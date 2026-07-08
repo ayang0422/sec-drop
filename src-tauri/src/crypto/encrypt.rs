@@ -1,7 +1,7 @@
 use crate::crypto::format::{
     write_binary_header, AeadAlg, CredentialMode, EncHeader, EncMetadata, KdfAlg,
 };
-use crate::crypto::key::{derive_aead_key, derive_key_password};
+use crate::crypto::key::{derive_aead_key, derive_key_keyfile, derive_key_password};
 use crate::error::SecDropError;
 use aes_gcm::aead::generic_array::GenericArray;
 use aes_gcm::{
@@ -11,7 +11,9 @@ use aes_gcm::{
 use rand::RngCore;
 use std::fs;
 use std::io::{Read, Write};
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
+use zeroize::Zeroizing;
 
 pub const CHUNK_SIZE: usize = 65536;
 
@@ -23,10 +25,120 @@ pub fn encrypt_file(
     encrypt_file_with_progress(input_path, output_path, password, |_, _| Ok(()))
 }
 
+pub fn encrypt_path(
+    input_path: &str,
+    output_path: &str,
+    password: &str,
+) -> Result<(), SecDropError> {
+    encrypt_path_with_progress(input_path, output_path, password, |_, _| Ok(()))
+}
+
 pub fn encrypt_file_with_progress<F>(
     input_path: &str,
     output_path: &str,
     password: &str,
+    on_progress: F,
+) -> Result<(), SecDropError>
+where
+    F: FnMut(u64, u64) -> Result<(), SecDropError>,
+{
+    encrypt_path_with_progress(input_path, output_path, password, on_progress)
+}
+
+pub fn encrypt_path_with_progress<F>(
+    input_path: &str,
+    output_path: &str,
+    password: &str,
+    on_progress: F,
+) -> Result<(), SecDropError>
+where
+    F: FnMut(u64, u64) -> Result<(), SecDropError>,
+{
+    let (payload, metadata) = payload_from_path(input_path)?;
+    let (master_key, kdf_salt) = derive_key_password(password, &[0u8; 32])?;
+    encrypt_payload(
+        &payload,
+        metadata,
+        output_path,
+        CredentialMode::Password,
+        KdfAlg::Argon2id,
+        Some(kdf_salt),
+        master_key,
+        on_progress,
+    )
+}
+
+pub fn encrypt_keyfile(
+    input_path: &str,
+    output_path: &str,
+    keyfile_path: &str,
+) -> Result<(), SecDropError> {
+    let mut key_material = Zeroizing::new(vec![0u8; 32]);
+    OsRng.fill_bytes(&mut key_material);
+    fs::write(keyfile_path, &*key_material)?;
+
+    let (payload, metadata) = payload_from_path(input_path)?;
+
+    encrypt_payload(
+        &payload,
+        metadata,
+        output_path,
+        CredentialMode::KeyFile,
+        KdfAlg::None,
+        None,
+        key_material,
+        |_, _| Ok(()),
+    )
+}
+
+fn payload_from_path(input_path: &str) -> Result<(Vec<u8>, EncMetadata), SecDropError> {
+    let input = Path::new(input_path);
+    if input.is_dir() {
+        let mut stream = crate::archive::pack::pack_to_tar_stream(input_path)?;
+        let mut payload = Vec::new();
+        stream.read_to_end(&mut payload)?;
+        let original_filename = input
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        let original_size = payload.len() as u64;
+        return Ok((
+            payload,
+            EncMetadata {
+                original_filename,
+                original_size,
+                input_type: "directory".into(),
+                is_archive: true,
+            },
+        ));
+    }
+
+    let payload = fs::read(input_path)?;
+    let original_size = payload.len() as u64;
+    Ok((
+        payload,
+        EncMetadata {
+            original_filename: input
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string(),
+            original_size,
+            input_type: "file".into(),
+            is_archive: false,
+        },
+    ))
+}
+
+fn encrypt_payload<F>(
+    payload: &[u8],
+    metadata: EncMetadata,
+    output_path: &str,
+    credential_mode: CredentialMode,
+    kdf_alg: KdfAlg,
+    kdf_salt: Option<[u8; 32]>,
+    master_key: Zeroizing<Vec<u8>>,
     mut on_progress: F,
 ) -> Result<(), SecDropError>
 where
@@ -37,8 +149,10 @@ where
     OsRng.fill_bytes(&mut file_id);
     OsRng.fill_bytes(&mut file_salt);
 
-    let (master_key, kdf_salt) = derive_key_password(password, &[0u8; 32])?;
-    let aead_key = derive_aead_key(&master_key, &file_salt)?;
+    let aead_key = match credential_mode {
+        CredentialMode::Password => derive_aead_key(&master_key, &file_salt)?,
+        CredentialMode::KeyFile => derive_key_keyfile(&master_key, &file_salt)?,
+    };
 
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -46,13 +160,13 @@ where
     let header = EncHeader {
         file_id,
         file_salt,
-        kdf_salt: Some(kdf_salt),
-        credential_mode: CredentialMode::Password,
+        kdf_salt,
+        credential_mode,
         aead_alg: AeadAlg::Aes256Gcm,
-        kdf_alg: KdfAlg::Argon2id,
-        argon2_mem_cost: Some(19456),
-        argon2_time_cost: Some(2),
-        argon2_parallelism: Some(1),
+        kdf_alg,
+        argon2_mem_cost: (credential_mode == CredentialMode::Password).then_some(19456),
+        argon2_time_cost: (credential_mode == CredentialMode::Password).then_some(2),
+        argon2_parallelism: (credential_mode == CredentialMode::Password).then_some(1),
         split_total_volumes: None,
         split_volume_index: None,
         split_volume_size: None,
@@ -62,25 +176,12 @@ where
 
     let header_json =
         serde_json::to_vec(&header).map_err(|e| SecDropError::Format(format!("header: {}", e)))?;
-    let input_meta = fs::metadata(input_path)?;
-    let original_size = input_meta.len();
-    let mut input = fs::File::open(input_path)?;
     let mut output = fs::File::create(output_path)?;
     let mut processed_size = 0u64;
+    let original_size = payload.len() as u64;
 
     write_binary_header(&mut output, &header)?;
     on_progress(processed_size, original_size)?;
-
-    let metadata = EncMetadata {
-        original_filename: std::path::Path::new(input_path)
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .to_string(),
-        original_size,
-        input_type: "file".into(),
-        is_archive: false,
-    };
 
     let cipher = Aes256Gcm::new(GenericArray::from_slice(&aead_key));
     let nonce0 = Aes256Gcm::generate_nonce(&mut OsRng);
@@ -102,6 +203,7 @@ where
     output.write_all(&ct0)?;
 
     let mut chunk_index: u64 = 1;
+    let mut input = std::io::Cursor::new(payload);
     let mut buf = vec![0u8; CHUNK_SIZE];
     loop {
         let n = input.read(&mut buf)?;
