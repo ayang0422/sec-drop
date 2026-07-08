@@ -73,6 +73,18 @@ pub fn encrypt_keyfile(
     output_path: &str,
     keyfile_path: &str,
 ) -> Result<(), SecDropError> {
+    encrypt_keyfile_with_progress(input_path, output_path, keyfile_path, |_, _| Ok(()))
+}
+
+pub fn encrypt_keyfile_with_progress<F>(
+    input_path: &str,
+    output_path: &str,
+    keyfile_path: &str,
+    on_progress: F,
+) -> Result<(), SecDropError>
+where
+    F: FnMut(u64, u64) -> Result<(), SecDropError>,
+{
     let mut key_material = Zeroizing::new(vec![0u8; 32]);
     OsRng.fill_bytes(&mut key_material);
     fs::write(keyfile_path, &*key_material)?;
@@ -87,7 +99,7 @@ pub fn encrypt_keyfile(
         KdfAlg::None,
         None,
         key_material,
-        |_, _| Ok(()),
+        on_progress,
     )
 }
 
@@ -176,62 +188,72 @@ where
 
     let header_json =
         serde_json::to_vec(&header).map_err(|e| SecDropError::Format(format!("header: {}", e)))?;
-    let mut output = fs::File::create(output_path)?;
-    let mut processed_size = 0u64;
-    let original_size = payload.len() as u64;
+    let temp_path = format!("{}.tmp", output_path);
+    let result = (|| -> Result<(), SecDropError> {
+        let mut output = fs::File::create(&temp_path)?;
+        let mut processed_size = 0u64;
+        let original_size = payload.len() as u64;
 
-    write_binary_header(&mut output, &header)?;
-    on_progress(processed_size, original_size)?;
+        write_binary_header(&mut output, &header)?;
+        on_progress(processed_size, original_size)?;
 
-    let cipher = Aes256Gcm::new(GenericArray::from_slice(&aead_key));
-    let nonce0 = Aes256Gcm::generate_nonce(&mut OsRng);
-    let mut aad0 = header_json.clone();
-    aad0.extend_from_slice(&0u64.to_le_bytes());
-    aad0.extend_from_slice(&nonce0);
-    let pt0 = serde_json::to_vec(&metadata)
-        .map_err(|e| SecDropError::Format(format!("metadata: {}", e)))?;
-    let ct0 = cipher
-        .encrypt(
-            &nonce0,
-            Payload {
-                msg: &pt0,
-                aad: &aad0,
-            },
-        )
-        .map_err(|_| SecDropError::Crypto("metadata encrypt failed".into()))?;
-    output.write_all(&nonce0)?;
-    output.write_all(&ct0)?;
-
-    let mut chunk_index: u64 = 1;
-    let mut input = std::io::Cursor::new(payload);
-    let mut buf = vec![0u8; CHUNK_SIZE];
-    loop {
-        let n = input.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
-        let mut aad = header_json.clone();
-        aad.extend_from_slice(&chunk_index.to_le_bytes());
-        aad.extend_from_slice(&nonce);
-        let ct = cipher
+        let cipher = Aes256Gcm::new(GenericArray::from_slice(&aead_key));
+        let nonce0 = Aes256Gcm::generate_nonce(&mut OsRng);
+        let mut aad0 = header_json.clone();
+        aad0.extend_from_slice(&0u64.to_le_bytes());
+        aad0.extend_from_slice(&nonce0);
+        let pt0 = serde_json::to_vec(&metadata)
+            .map_err(|e| SecDropError::Format(format!("metadata: {}", e)))?;
+        let ct0 = cipher
             .encrypt(
-                &nonce,
+                &nonce0,
                 Payload {
-                    msg: &buf[..n],
-                    aad: &aad,
+                    msg: &pt0,
+                    aad: &aad0,
                 },
             )
-            .map_err(|_| SecDropError::Crypto("chunk encrypt failed".into()))?;
-        output.write_all(&nonce)?;
-        output.write_all(&ct)?;
-        processed_size += n as u64;
-        on_progress(processed_size, original_size)?;
-        chunk_index += 1;
-    }
-    output.flush()?;
+            .map_err(|_| SecDropError::Crypto("metadata encrypt failed".into()))?;
+        output.write_all(&nonce0)?;
+        output.write_all(&ct0)?;
+
+        let mut chunk_index: u64 = 1;
+        let mut input = std::io::Cursor::new(payload);
+        let mut buf = vec![0u8; CHUNK_SIZE];
+        loop {
+            let n = input.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
+            let mut aad = header_json.clone();
+            aad.extend_from_slice(&chunk_index.to_le_bytes());
+            aad.extend_from_slice(&nonce);
+            let ct = cipher
+                .encrypt(
+                    &nonce,
+                    Payload {
+                        msg: &buf[..n],
+                        aad: &aad,
+                    },
+                )
+                .map_err(|_| SecDropError::Crypto("chunk encrypt failed".into()))?;
+            output.write_all(&nonce)?;
+            output.write_all(&ct)?;
+            processed_size += n as u64;
+            on_progress(processed_size, original_size)?;
+            chunk_index += 1;
+        }
+        output.flush()?;
+        drop(output);
+        fs::rename(&temp_path, output_path)?;
+        Ok(())
+    })();
     drop(master_key);
     drop(aead_key);
+    if let Err(err) = result {
+        let _ = fs::remove_file(&temp_path);
+        return Err(err);
+    }
     Ok(())
 }
 
@@ -329,6 +351,32 @@ mod tests {
         assert_eq!(events.first(), Some(&(0, data.len() as u64)));
         assert_eq!(events.last(), Some(&(data.len() as u64, data.len() as u64)));
         assert!(events.len() >= 3);
+
+        cleanup(&input);
+        cleanup(&output);
+    }
+
+    #[test]
+    fn test_encrypt_cancel_removes_partial_output() {
+        let input = test_path("enc_cancel_in");
+        let output = test_path("enc_cancel_out");
+        cleanup(&input);
+        cleanup(&output);
+        cleanup(&format!("{}.tmp", output));
+
+        fs::write(&input, vec![0xEFu8; CHUNK_SIZE + 17]).unwrap();
+
+        let result =
+            encrypt_path_with_progress(&input, &output, "test-password", |processed, _| {
+                if processed > 0 {
+                    return Err(SecDropError::Canceled);
+                }
+                Ok(())
+            });
+
+        assert!(matches!(result, Err(SecDropError::Canceled)));
+        assert!(!std::path::Path::new(&output).exists());
+        assert!(!std::path::Path::new(&format!("{}.tmp", output)).exists());
 
         cleanup(&input);
         cleanup(&output);

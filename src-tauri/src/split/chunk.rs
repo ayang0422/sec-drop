@@ -3,10 +3,22 @@ use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 
 pub fn split_write<R: std::io::Read>(
-    mut reader: R,
+    reader: R,
     output_prefix: &str,
     volume_size: u64,
 ) -> Result<Vec<String>, SecDropError> {
+    split_write_with_cancel(reader, output_prefix, volume_size, || false)
+}
+
+pub fn split_write_with_cancel<R: std::io::Read, F>(
+    mut reader: R,
+    output_prefix: &str,
+    volume_size: u64,
+    mut should_cancel: F,
+) -> Result<Vec<String>, SecDropError>
+where
+    F: FnMut() -> bool,
+{
     if volume_size == 0 {
         return Err(SecDropError::Format(
             "volume_size must be greater than zero".into(),
@@ -16,6 +28,10 @@ pub fn split_write<R: std::io::Read>(
     let mut volumes = Vec::new();
     let mut index = 1u32;
     loop {
+        if should_cancel() {
+            cleanup_volumes(&volumes);
+            return Err(SecDropError::Canceled);
+        }
         let path = format!("{}.{:03}", output_prefix, index);
         let mut output = std::fs::File::create(&path)?;
         let written = copy_limited(&mut reader, &mut output, volume_size)?;
@@ -33,12 +49,31 @@ pub fn split_write<R: std::io::Read>(
     Ok(volumes)
 }
 
+fn cleanup_volumes(volumes: &[String]) {
+    for volume in volumes {
+        let _ = std::fs::remove_file(volume);
+    }
+}
+
 pub fn merge_read(volume_pattern: &str) -> Result<Box<dyn std::io::Read + Send>, SecDropError> {
+    merge_read_with_cancel(volume_pattern, || false)
+}
+
+pub fn merge_read_with_cancel<F>(
+    volume_pattern: &str,
+    mut should_cancel: F,
+) -> Result<Box<dyn std::io::Read + Send>, SecDropError>
+where
+    F: FnMut() -> bool,
+{
     let first = Path::new(volume_pattern);
     let (prefix, _) = split_prefix_and_index(first)?;
     let mut bytes = Vec::new();
     let mut expected = 1u32;
     loop {
+        if should_cancel() {
+            return Err(SecDropError::Canceled);
+        }
         let volume = PathBuf::from(format!("{}.{:03}", prefix, expected));
         if !volume.exists() {
             if expected == 1 {

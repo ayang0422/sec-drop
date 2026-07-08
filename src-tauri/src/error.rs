@@ -22,6 +22,9 @@ pub enum SecDropError {
 
     #[error("Archive error: {0}")]
     Archive(String),
+
+    #[error("Operation canceled")]
+    Canceled,
 }
 
 impl serde::Serialize for SecDropError {

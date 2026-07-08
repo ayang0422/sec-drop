@@ -16,10 +16,23 @@ pub fn decrypt_file(
     output_path: &str,
     password: &str,
 ) -> Result<(), SecDropError> {
+    decrypt_file_with_cancel(input_path, output_path, password, || false)
+}
+
+pub fn decrypt_file_with_cancel<F>(
+    input_path: &str,
+    output_path: &str,
+    password: &str,
+    should_cancel: F,
+) -> Result<(), SecDropError>
+where
+    F: FnMut() -> bool,
+{
     decrypt_with_master_key(
         input_path,
         output_path,
         CredentialSource::Password(password.to_string()),
+        should_cancel,
     )
 }
 
@@ -28,11 +41,24 @@ pub fn decrypt_file_with_keyfile(
     output_path: &str,
     keyfile_path: &str,
 ) -> Result<(), SecDropError> {
+    decrypt_file_with_keyfile_cancel(input_path, output_path, keyfile_path, || false)
+}
+
+pub fn decrypt_file_with_keyfile_cancel<F>(
+    input_path: &str,
+    output_path: &str,
+    keyfile_path: &str,
+    should_cancel: F,
+) -> Result<(), SecDropError>
+where
+    F: FnMut() -> bool,
+{
     let key_material = fs::read(keyfile_path)?;
     decrypt_with_master_key(
         input_path,
         output_path,
         CredentialSource::KeyFile(key_material),
+        should_cancel,
     )
 }
 
@@ -45,6 +71,7 @@ fn decrypt_with_master_key(
     input_path: &str,
     output_path: &str,
     credential: CredentialSource,
+    mut should_cancel: impl FnMut() -> bool,
 ) -> Result<(), SecDropError> {
     let mut input = fs::File::open(input_path)?;
     let (header, header_json) = read_binary_header(&mut input)?;
@@ -120,11 +147,17 @@ fn decrypt_with_master_key(
         format!("{}.tmp", output_path)
     };
     let result = (|| -> Result<(), SecDropError> {
+        if should_cancel() {
+            return Err(SecDropError::Canceled);
+        }
         let mut output = fs::File::create(&temp_path)?;
         let mut chunk_index: u64 = 1;
         let mut decoded_bytes: u64 = 0;
 
         while offset + 12 + 16 <= remaining.len() {
+            if should_cancel() {
+                return Err(SecDropError::Canceled);
+            }
             let mut nonce_bytes = [0u8; 12];
             nonce_bytes.copy_from_slice(&remaining[offset..offset + 12]);
             offset += 12;
@@ -172,6 +205,9 @@ fn decrypt_with_master_key(
         drop(master_key);
         drop(aead_key);
         if metadata.is_archive {
+            if should_cancel() {
+                return Err(SecDropError::Canceled);
+            }
             crate::archive::unpack::unpack_from_tar_stream(
                 fs::File::open(&temp_path)?,
                 output_path,
@@ -359,6 +395,34 @@ mod tests {
 
         // output.tmp should have been cleaned up on error
         assert!(!fs::metadata(&format!("{}.tmp", output)).is_ok());
+
+        cleanup(&input);
+        cleanup(&enc);
+        cleanup(&output);
+    }
+
+    #[test]
+    fn test_decrypt_cancel_removes_partial_output() {
+        let input = test_path("dec_cancel_in");
+        let enc = test_path("dec_cancel_enc");
+        let output = test_path("dec_cancel_out");
+        cleanup(&input);
+        cleanup(&enc);
+        cleanup(&output);
+        cleanup(&format!("{}.tmp", output));
+
+        fs::write(&input, vec![0xBBu8; CHUNK_SIZE + 17]).unwrap();
+        encrypt_file(&input, &enc, "test-password").unwrap();
+
+        let mut checks = 0usize;
+        let result = decrypt_file_with_cancel(&enc, &output, "test-password", || {
+            checks += 1;
+            checks > 1
+        });
+
+        assert!(matches!(result, Err(SecDropError::Canceled)));
+        assert!(!std::path::Path::new(&output).exists());
+        assert!(!std::path::Path::new(&format!("{}.tmp", output)).exists());
 
         cleanup(&input);
         cleanup(&enc);

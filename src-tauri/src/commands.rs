@@ -1,14 +1,19 @@
 use crate::crypto::decrypt::{
-    decrypt_file as crypto_decrypt, decrypt_file_with_keyfile as crypto_decrypt_keyfile,
+    decrypt_file_with_cancel as crypto_decrypt,
+    decrypt_file_with_keyfile_cancel as crypto_decrypt_keyfile,
 };
 use crate::crypto::encrypt::{
-    encrypt_keyfile as crypto_encrypt_keyfile,
+    encrypt_keyfile_with_progress as crypto_encrypt_keyfile,
     encrypt_path_with_progress as crypto_encrypt_with_progress,
 };
 use crate::error::SecDropError;
 use std::path::{Path, PathBuf};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tauri::Emitter;
+use tauri::{Emitter, State};
 
 #[tauri::command]
 pub fn ping(message: String) -> String {
@@ -21,8 +26,14 @@ pub fn get_path_info(path: String) -> Result<PathInfo, SecDropError> {
 }
 
 #[tauri::command]
+pub fn cancel_current_operation(control: State<'_, OperationControl>) {
+    control.cancel();
+}
+
+#[tauri::command]
 pub async fn encrypt_file(
     app_handle: tauri::AppHandle,
+    control: State<'_, OperationControl>,
     path: String,
     password: Option<String>,
     keyfile_path: Option<String>,
@@ -30,14 +41,17 @@ pub async fn encrypt_file(
     save_password_file: Option<bool>,
     output_dir: Option<String>,
 ) -> Result<String, SecDropError> {
+    control.reset();
     let output = encrypt_output_path(Path::new(&path), output_dir);
     let output_string = output.to_string_lossy().to_string();
     let password_for_credential = password.clone();
+    let cancel_flag = control.token();
     match password {
         Some(pw) => {
             let progress_handle = app_handle.clone();
             let encrypt_path = path.clone();
             let encrypt_output = output_string.clone();
+            let cancel_flag = cancel_flag.clone();
             tauri::async_runtime::spawn_blocking(move || {
                 let mut last_emit_at = Instant::now();
                 let mut last_emit_bytes = 0u64;
@@ -46,6 +60,9 @@ pub async fn encrypt_file(
                     &encrypt_output,
                     &pw,
                     |bytes_processed, total_bytes| {
+                        if cancel_flag.load(Ordering::SeqCst) {
+                            return Err(SecDropError::Canceled);
+                        }
                         let is_boundary = bytes_processed == 0 || bytes_processed >= total_bytes;
                         let enough_bytes =
                             bytes_processed.saturating_sub(last_emit_bytes) >= 16 * 1024 * 1024;
@@ -83,8 +100,14 @@ pub async fn encrypt_file(
             let encrypt_path = path.clone();
             let encrypt_output = output_string.clone();
             let encrypt_key = key_path.to_string_lossy().to_string();
+            let cancel_flag = cancel_flag.clone();
             tauri::async_runtime::spawn_blocking(move || {
-                crypto_encrypt_keyfile(&encrypt_path, &encrypt_output, &encrypt_key)
+                crypto_encrypt_keyfile(&encrypt_path, &encrypt_output, &encrypt_key, |_, _| {
+                    if cancel_flag.load(Ordering::SeqCst) {
+                        return Err(SecDropError::Canceled);
+                    }
+                    Ok(())
+                })
             })
             .await
             .map_err(|err| SecDropError::Crypto(format!("encrypt task failed: {}", err)))??;
@@ -103,7 +126,13 @@ pub async fn encrypt_file(
         let config = split_config.unwrap();
         let volume_size = config.volume_size_mb * 1024 * 1024;
         let data = std::fs::File::open(&output)?;
-        let volumes = crate::split::chunk::split_write(data, &output_string, volume_size)?;
+        let split_cancel = control.token();
+        let volumes = crate::split::chunk::split_write_with_cancel(
+            data,
+            &output_string,
+            volume_size,
+            || split_cancel.load(Ordering::SeqCst),
+        )?;
         std::fs::remove_file(&output)?;
         return Ok(volumes.join("\n"));
     }
@@ -113,16 +142,22 @@ pub async fn encrypt_file(
 #[tauri::command]
 pub async fn decrypt_file(
     _app_handle: tauri::AppHandle,
+    control: State<'_, OperationControl>,
     path: String,
     password: Option<String>,
     keyfile_path: Option<String>,
     output_dir: Option<String>,
 ) -> Result<String, SecDropError> {
+    control.reset();
     let output = decrypt_output_path(Path::new(&path), output_dir);
     let output_string = output.to_string_lossy().to_string();
+    let cancel_flag = control.token();
     let decrypt_input;
     let source_path = if is_split_volume(Path::new(&path)) {
-        let mut merged = crate::split::chunk::merge_read(&path)?;
+        let merge_cancel = cancel_flag.clone();
+        let mut merged = crate::split::chunk::merge_read_with_cancel(&path, || {
+            merge_cancel.load(Ordering::SeqCst)
+        })?;
         let temp = split_merge_temp_path(Path::new(&path));
         let mut temp_file = std::fs::File::create(&temp)?;
         std::io::copy(&mut merged, &mut temp_file)?;
@@ -131,12 +166,22 @@ pub async fn decrypt_file(
     } else {
         path.clone()
     };
-    if let Some(keyfile) = keyfile_path {
-        crypto_decrypt_keyfile(&source_path, &output_string, &keyfile)?;
-    } else {
-        let pw = password.ok_or_else(|| SecDropError::Crypto("password required".into()))?;
-        crypto_decrypt(&source_path, &output_string, &pw)?;
-    }
+    let decrypt_source = source_path.clone();
+    let decrypt_output = output_string.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(keyfile) = keyfile_path {
+            crypto_decrypt_keyfile(&decrypt_source, &decrypt_output, &keyfile, || {
+                cancel_flag.load(Ordering::SeqCst)
+            })
+        } else {
+            let pw = password.ok_or_else(|| SecDropError::Crypto("password required".into()))?;
+            crypto_decrypt(&decrypt_source, &decrypt_output, &pw, || {
+                cancel_flag.load(Ordering::SeqCst)
+            })
+        }
+    })
+    .await
+    .map_err(|err| SecDropError::Crypto(format!("decrypt task failed: {}", err)))??;
     if is_split_volume(Path::new(&path)) {
         let _ = std::fs::remove_file(&source_path);
     }
@@ -161,6 +206,25 @@ pub struct PathInfo {
 pub struct ProgressPayload {
     pub bytes_processed: u64,
     pub total_bytes: u64,
+}
+
+#[derive(Clone, Default)]
+pub struct OperationControl {
+    canceled: Arc<AtomicBool>,
+}
+
+impl OperationControl {
+    fn token(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.canceled)
+    }
+
+    fn reset(&self) {
+        self.canceled.store(false, Ordering::SeqCst);
+    }
+
+    fn cancel(&self) {
+        self.canceled.store(true, Ordering::SeqCst);
+    }
 }
 
 fn path_info(path: &Path) -> Result<PathInfo, SecDropError> {
