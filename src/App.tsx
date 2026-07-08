@@ -46,8 +46,8 @@ function App() {
   const reset = useAppStore((s) => s.reset);
 
   useFileDrop();
-  const { startEncrypt, canEncrypt } = useEncrypt();
-  const { startDecrypt } = useDecrypt();
+  const { startEncrypt, cancelEncrypt, canEncrypt } = useEncrypt();
+  const { startDecrypt, cancelDecrypt } = useDecrypt();
   const canDecrypt = status === 'unlock' && !!file && (
     credentialMode === 'keyfile' ? !!keyFilePath : password.length > 0
   );
@@ -85,39 +85,43 @@ function App() {
       case 'configure':
         return (
           <div className="view-container view-configure-layout">
-            <div className="configure-scroll">
-              <div className="filecard">
-                <div className="filecard-icon" style={{ color: 'var(--accent-info)' }}>📄</div>
-                <div className="filecard-info">
-                  <div className="filecard-name">{file?.name}</div>
-                  <div className="filecard-meta">
-                    {file?.type === 'directory' ? t(language, 'folderArchiveHint') : file ? formatFileSize(file.size) : ''}
+            <div className="configure-grid">
+              <section className="configure-pane configure-pane-primary">
+                <div className="filecard">
+                  <div className="filecard-icon" style={{ color: 'var(--accent-info)' }}>📄</div>
+                  <div className="filecard-info">
+                    <div className="filecard-name">{file?.name}</div>
+                    <div className="filecard-meta">
+                      {file?.type === 'directory' ? t(language, 'folderArchiveHint') : file ? formatFileSize(file.size) : ''}
+                    </div>
                   </div>
+                  <button className="filecard-remove" onClick={reset}>✕</button>
                 </div>
-                <button className="filecard-remove" onClick={reset}>✕</button>
-              </div>
-              <PasswordInput mode="encrypt" />
-              <SplitConfig
-                enabled={splitConfig.enabled}
-                volumeSizeMb={splitConfig.volumeSizeMb}
-                defaultExpanded={!!file && file.size > ONE_GIB_BYTES}
-                onToggle={(enabled) => setSplitConfig({ enabled })}
-                onChangeSize={(volumeSizeMb) => setSplitConfig({ volumeSizeMb })}
-              />
-              <div className="output-directory">
-                <div className="output-directory-copy">
-                <div className="output-directory-label">{t(language, 'outputDir')}</div>
-                  <div className="output-directory-path">{encryptOutputDir ?? sourceDirectoryLabel(file?.path, t(language, 'sourceDir'))}</div>
+                <div className="output-directory">
+                  <div className="output-directory-copy">
+                    <div className="output-directory-label">{t(language, 'outputDir')}</div>
+                    <div className="output-directory-path">{encryptOutputDir ?? sourceDirectoryLabel(file?.path, t(language, 'sourceDir'))}</div>
+                  </div>
+                  <button className="btn btn-secondary" onClick={() => chooseOutputDir('encrypt')}>
+                    📁 {t(language, 'choose')}
+                  </button>
                 </div>
-                <button className="btn btn-secondary" onClick={() => chooseOutputDir('encrypt')}>
-                  📁 {t(language, 'choose')}
-                </button>
-              </div>
-              <div className="configure-action">
-                <button className="btn btn-primary btn-large" onClick={startEncrypt} disabled={!canEncrypt}>
-                  🔒 {t(language, 'encrypt')}
-                </button>
-              </div>
+                <SplitConfig
+                  enabled={splitConfig.enabled}
+                  volumeSizeMb={splitConfig.volumeSizeMb}
+                  defaultExpanded={!!file && file.size > ONE_GIB_BYTES}
+                  onToggle={(enabled) => setSplitConfig({ enabled })}
+                  onChangeSize={(volumeSizeMb) => setSplitConfig({ volumeSizeMb })}
+                />
+              </section>
+              <section className="configure-pane configure-pane-action">
+                <PasswordInput mode="encrypt" />
+                <div className="configure-action">
+                  <button className="btn btn-primary btn-large" onClick={startEncrypt} disabled={!canEncrypt}>
+                    🔒 {t(language, 'encrypt')}
+                  </button>
+                </div>
+              </section>
             </div>
           </div>
         );
@@ -138,7 +142,7 @@ function App() {
               etaSecs={progress?.etaSecs ?? 0}
             />
             <div className="progress-label">AES-256-GCM · Argon2id · Chunked AEAD</div>
-            <button className="btn btn-danger" style={{ marginTop: 'var(--space-md)' }} onClick={reset}>取消</button>
+            <button className="btn btn-danger" style={{ marginTop: 'var(--space-md)' }} onClick={cancelEncrypt}>取消</button>
           </div>
         );
 
@@ -193,7 +197,7 @@ function App() {
               speedMbps={progress?.speedMbps ?? 0}
               etaSecs={progress?.etaSecs ?? 0}
             />
-            <button className="btn btn-danger" style={{ marginTop: 'var(--space-md)' }} onClick={reset}>取消</button>
+            <button className="btn btn-danger" style={{ marginTop: 'var(--space-md)' }} onClick={cancelDecrypt}>取消</button>
           </div>
         );
 

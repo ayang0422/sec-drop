@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useAppStore } from '../store/app';
@@ -10,6 +10,7 @@ interface EncryptProgressEvent {
 }
 
 export function useEncrypt() {
+  const canceledRef = useRef(false);
   const file = useAppStore((s) => s.file);
   const password = useAppStore((s) => s.password);
   const credentialMode = useAppStore((s) => s.credentialMode);
@@ -19,11 +20,13 @@ export function useEncrypt() {
   const setStatus = useAppStore((s) => s.setStatus);
   const setProgress = useAppStore((s) => s.setProgress);
   const addToast = useAppStore((s) => s.addToast);
+  const reset = useAppStore((s) => s.reset);
 
   const canEncrypt = credentialMode === 'keyfile' || password.length >= 8;
 
   const startEncrypt = useCallback(async () => {
     if (!file || !canEncrypt) return;
+    canceledRef.current = false;
     setStatus('encrypting');
     setProgress({ percent: 0, speedMbps: 0, etaSecs: 0 });
     const startedAt = performance.now();
@@ -48,10 +51,19 @@ export function useEncrypt() {
         savePasswordFile: credentialMode === 'password' ? savePasswordFile : false,
         outputDir,
       });
+      if (canceledRef.current) {
+        setProgress(null);
+        return;
+      }
       addToast({ type: 'success', message: `加密完成: ${result}` });
       setProgress({ percent: 100, speedMbps: 0, etaSecs: 0 });
       setStatus('result');
     } catch (err) {
+      if (canceledRef.current || String(err).includes('Operation canceled')) {
+        addToast({ type: 'info', message: '已取消加密' });
+        setProgress(null);
+        return;
+      }
       addToast({ type: 'error', message: `加密失败: ${String(err)}` });
       setProgress(null);
       setStatus('configure');
@@ -60,5 +72,15 @@ export function useEncrypt() {
     }
   }, [file, password, credentialMode, splitConfig, savePasswordFile, outputDir, canEncrypt, setStatus, setProgress, addToast]);
 
-  return { startEncrypt, canEncrypt };
+  const cancelEncrypt = useCallback(async () => {
+    canceledRef.current = true;
+    try {
+      await invoke('cancel_current_operation');
+    } finally {
+      setProgress(null);
+      reset();
+    }
+  }, [setProgress, reset]);
+
+  return { startEncrypt, cancelEncrypt, canEncrypt };
 }

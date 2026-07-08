@@ -96,9 +96,9 @@ body {
 }
 
 .view-configure-layout {
-  justify-content: flex-start;
+  justify-content: center;
   padding: var(--space-lg) var(--space-xl);
-  overflow-y: auto;
+  overflow: hidden;
 }
 
 .configure-scroll {
@@ -116,6 +116,37 @@ body {
   justify-content: center;
   margin-top: var(--space-xs);
   flex-shrink: 0;
+}
+
+.configure-grid {
+  width: min(100%, 760px);
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(300px, 0.92fr);
+  gap: var(--space-lg);
+  align-items: start;
+}
+
+.configure-pane {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.configure-pane .filecard,
+.configure-pane .output-directory,
+.configure-pane .split-config,
+.configure-pane .password-section {
+  width: 100%;
+  max-width: none;
+}
+
+.configure-pane .filecard {
+  margin-bottom: 0;
+}
+
+.configure-pane-action {
+  padding-top: 2px;
 }
 
 /* ── Drop Zone ── */
@@ -176,7 +207,7 @@ body {
 }
 
 .view-configure-layout .filecard {
-  margin-bottom: var(--space-sm);
+  margin-bottom: 0;
 }
 
 .filecard-icon {
@@ -258,7 +289,7 @@ body {
 
 .keyfile-callout {
   width: 100%;
-  min-height: 44px;
+  min-height: 40px;
   padding: var(--space-sm) var(--space-md);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
@@ -566,7 +597,7 @@ body {
 
 .output-directory {
   width: min(100%, 420px);
-  margin-top: var(--space-md);
+  margin-top: 0;
   padding: var(--space-sm);
   border: 1px solid var(--border-primary);
   border-radius: var(--radius-sm);
@@ -747,4 +778,27 @@ body {
 .mode-btn:hover:not(.active) {
   border-color: var(--accent-info);
   color: var(--text-primary);
+}
+
+@media (max-width: 760px), (max-height: 560px) {
+  .view-configure-layout {
+    justify-content: flex-start;
+    overflow-y: auto;
+  }
+
+  .configure-grid {
+    grid-template-columns: 1fr;
+    width: min(100%, 520px);
+    gap: var(--space-md);
+  }
+}
+
+@media (min-width: 761px) and (min-height: 561px) {
+  .view-configure-layout .advanced-settings-panel {
+    padding-bottom: var(--space-sm);
+  }
+
+  .view-configure-layout .btn-large {
+    height: 44px;
+  }
 }
