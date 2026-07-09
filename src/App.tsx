@@ -270,7 +270,11 @@ function App() {
             onClick={toggleNotificationPanel}
           >
             <span className="bell-icon" aria-hidden="true" />
-            {notificationHistory.length > 0 && <span className="notification-dot" />}
+            {notificationHistory.length > 0 && (
+              <span className="notification-dot">
+                {notificationHistory.length > 9 ? '9+' : notificationHistory.length}
+              </span>
+            )}
           </button>
         </div>
       </div>

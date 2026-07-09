@@ -9,6 +9,26 @@ interface EncryptProgressEvent {
   totalBytes: number;
 }
 
+function baseName(path: string) {
+  const normalized = path.trim().replace(/\\/g, '/');
+  const trimmed = normalized.endsWith('/') ? normalized.slice(0, -1) : normalized;
+  return trimmed.split('/').pop() || trimmed;
+}
+
+function parentFolderName(path: string) {
+  const normalized = path.trim().replace(/\\/g, '/');
+  const parent = normalized.slice(0, normalized.lastIndexOf('/'));
+  return baseName(parent || normalized);
+}
+
+function formatEncryptSuccess(result: string, splitEnabled: boolean) {
+  const lines = result.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (splitEnabled && lines.length > 0) {
+    return `分卷加密完成: ${parentFolderName(lines[0])}`;
+  }
+  return `加密完成: ${baseName(lines[0] ?? result)}`;
+}
+
 export function useEncrypt() {
   const canceledRef = useRef(false);
   const file = useAppStore((s) => s.file);
@@ -55,7 +75,7 @@ export function useEncrypt() {
         setProgress(null);
         return;
       }
-      addToast({ type: 'success', message: `加密完成: ${result}` });
+      addToast({ type: 'success', message: formatEncryptSuccess(result, splitConfig.enabled) });
       setProgress({ percent: 100, speedMbps: 0, etaSecs: 0 });
       setStatus('result');
     } catch (err) {
