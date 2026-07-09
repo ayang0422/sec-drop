@@ -14,6 +14,7 @@ import { formatFileSize } from './lib/formatFileSize';
 import { t } from './lib/i18n';
 
 const ONE_GIB_BYTES = 1024 * 1024 * 1024;
+const BYTES_PER_MIB = 1024 * 1024;
 
 function sourceDirectoryLabel(path: string | undefined, fallback: string) {
   if (!path) return fallback;
@@ -36,6 +37,9 @@ function App() {
   const theme = useAppStore((s) => s.theme);
   const language = useAppStore((s) => s.language);
   const toasts = useAppStore((s) => s.toasts);
+  const notificationHistory = useAppStore((s) => s.notificationHistory);
+  const notificationPanelOpen = useAppStore((s) => s.notificationPanelOpen);
+  const notificationVisibleCount = useAppStore((s) => s.notificationVisibleCount);
   const setSplitConfig = useAppStore((s) => s.setSplitConfig);
   const setEncryptOutputDir = useAppStore((s) => s.setEncryptOutputDir);
   const setDecryptOutputDir = useAppStore((s) => s.setDecryptOutputDir);
@@ -43,11 +47,20 @@ function App() {
   const setLanguage = useAppStore((s) => s.setLanguage);
   const removeToast = useAppStore((s) => s.removeToast);
   const addToast = useAppStore((s) => s.addToast);
+  const toggleNotificationPanel = useAppStore((s) => s.toggleNotificationPanel);
+  const showMoreNotifications = useAppStore((s) => s.showMoreNotifications);
+  const clearNotifications = useAppStore((s) => s.clearNotifications);
   const reset = useAppStore((s) => s.reset);
 
   useFileDrop();
   const { startEncrypt, cancelEncrypt, canEncrypt } = useEncrypt();
   const { startDecrypt, cancelDecrypt } = useDecrypt();
+  const splitVolumeBytes = splitConfig.volumeSizeMb * BYTES_PER_MIB;
+  const splitSizeInvalid = !!file && file.type === 'file' && file.size <= splitVolumeBytes;
+  const splitDisabledReason = splitSizeInvalid
+    ? '文件大小未超过当前分卷大小，无法启用分卷加密。'
+    : undefined;
+  const canStartEncrypt = canEncrypt && !(splitConfig.enabled && splitSizeInvalid);
   const canDecrypt = status === 'unlock' && !!file && (
     credentialMode === 'keyfile' ? !!keyFilePath : password.length > 0
   );
@@ -56,6 +69,17 @@ function App() {
     document.documentElement.classList.remove('dark', 'light');
     document.documentElement.classList.add(theme);
   }, [theme]);
+
+  useEffect(() => {
+    if (!window.matchMedia) return undefined;
+    const query = window.matchMedia('(prefers-color-scheme: dark)');
+    const syncSystemTheme = (event: MediaQueryList | MediaQueryListEvent) => {
+      setTheme(event.matches ? 'dark' : 'light');
+    };
+    syncSystemTheme(query);
+    query.addEventListener('change', syncSystemTheme);
+    return () => query.removeEventListener('change', syncSystemTheme);
+  }, [setTheme]);
 
   const chooseOutputDir = useCallback(async (mode: 'encrypt' | 'decrypt') => {
     try {
@@ -110,14 +134,24 @@ function App() {
                   enabled={splitConfig.enabled}
                   volumeSizeMb={splitConfig.volumeSizeMb}
                   defaultExpanded={!!file && file.size > ONE_GIB_BYTES}
-                  onToggle={(enabled) => setSplitConfig({ enabled })}
+                  disabled={splitSizeInvalid}
+                  disabledReason={splitDisabledReason}
+                  onToggle={(enabled) => {
+                    if (enabled && splitSizeInvalid) return;
+                    setSplitConfig({ enabled });
+                  }}
                   onChangeSize={(volumeSizeMb) => setSplitConfig({ volumeSizeMb })}
                 />
               </section>
               <section className="configure-pane configure-pane-action">
                 <PasswordInput mode="encrypt" />
                 <div className="configure-action">
-                  <button className="btn btn-primary btn-large" onClick={startEncrypt} disabled={!canEncrypt}>
+                  <button
+                    className="btn btn-primary btn-large"
+                    onClick={startEncrypt}
+                    disabled={!canStartEncrypt}
+                    title={splitConfig.enabled && splitSizeInvalid ? splitDisabledReason : undefined}
+                  >
                     🔒 {t(language, 'encrypt')}
                   </button>
                 </div>
@@ -220,7 +254,13 @@ function App() {
       <div className="titlebar" data-tauri-drag-region>
         <div className="titlebar-left" />
         <div className="titlebar-right">
-          <button className="titlebar-btn" title={t(language, 'help')}>?</button>
+          <button
+            className="titlebar-btn"
+            title={t(language, 'help')}
+            onClick={() => addToast({ type: 'info', message: '帮助中心已列入 Phase 4，当前版本请按页面流程完成加密/解密。' })}
+          >
+            ?
+          </button>
           <button
             className="titlebar-btn"
             title={t(language, 'language')}
@@ -235,8 +275,58 @@ function App() {
           >
             {theme === 'dark' ? '☾' : '☀'}
           </button>
+          <button
+            className={`titlebar-btn notification-bell ${notificationPanelOpen ? 'active' : ''}`}
+            title="通知历史"
+            onClick={toggleNotificationPanel}
+          >
+            <svg className="bell-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+              <path d="M13.7 21a2 2 0 0 1-3.4 0" />
+            </svg>
+            {notificationHistory.length > 0 && (
+              <span className="notification-dot">
+                {notificationHistory.length > 9 ? '9+' : notificationHistory.length}
+              </span>
+            )}
+          </button>
         </div>
       </div>
+
+      {notificationPanelOpen && (
+        <div className="notification-layer" onClick={toggleNotificationPanel}>
+          <div className="notification-panel" onClick={(event) => event.stopPropagation()}>
+            <div className="notification-panel-header">
+              <div>
+                <div className="notification-panel-title">通知历史</div>
+                <div className="notification-panel-subtitle">最近 {Math.min(notificationVisibleCount, notificationHistory.length)} / {notificationHistory.length} 条</div>
+              </div>
+              <button className="btn btn-secondary btn-compact" onClick={clearNotifications}>
+                清除通知
+              </button>
+            </div>
+            <div className="notification-list">
+              {notificationHistory.length === 0 ? (
+                <div className="notification-empty">暂无通知</div>
+              ) : notificationHistory.slice(0, notificationVisibleCount).map((item) => (
+                <div className={`notification-item ${item.type}`} key={item.id}>
+                  <div className="notification-item-main">
+                    <div className="notification-message">{item.message}</div>
+                    <div className="notification-time">
+                      {new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            {notificationVisibleCount < notificationHistory.length && (
+              <button className="btn btn-secondary notification-more" onClick={showMoreNotifications}>
+                查看更多
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="main-content">
         {renderContent()}

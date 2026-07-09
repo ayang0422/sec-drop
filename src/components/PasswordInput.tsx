@@ -73,7 +73,15 @@ export const PasswordInput: React.FC<PasswordInputProps> = ({ mode }) => {
           <input type={show ? 'text' : 'password'} className="password-input" value={password}
             onChange={(e) => updateStrength(e.target.value)}
             placeholder={isEncrypt ? '输入加密密码...' : '输入解密密码...'} />
-          <button className="password-toggle" onClick={() => setShow(!show)}>{show ? '🙈' : '👁'}</button>
+          <button
+            className={`password-toggle ${show ? 'is-visible' : ''}`}
+            onClick={() => setShow(!show)}
+            type="button"
+            aria-label={show ? '隐藏密码' : '显示密码'}
+            title={show ? '隐藏密码' : '显示密码'}
+          >
+            <span className="password-eye" aria-hidden="true" />
+          </button>
         </div>
       ) : (
         <div className="keyfile-callout">

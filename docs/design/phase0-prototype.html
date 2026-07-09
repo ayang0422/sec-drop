@@ -418,12 +418,42 @@ body {
 
 .password-toggle {
   position: absolute;
-  right: 0; top: 0;
-  width: 44px; height: 44px;
-  border: none; background: transparent;
+  right: 6px; top: 6px;
+  width: 32px; height: 32px;
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--text-secondary); cursor: pointer;
-  font-size: 16px;
+  border-radius: var(--radius-sm);
   display: flex; align-items: center; justify-content: center;
+}
+
+.password-toggle:hover {
+  background: var(--bg-secondary);
+  border-color: var(--border-default);
+  color: var(--text-primary);
+}
+
+.password-toggle.is-visible {
+  color: var(--accent-info);
+}
+
+.password-eye {
+  width: 18px;
+  height: 12px;
+  border: 1.7px solid currentColor;
+  border-radius: 50%;
+  position: relative;
+}
+
+.password-eye::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 6px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
 }
 
 /* ── Strength Meter ── */
@@ -824,7 +854,18 @@ body {
 .toast.warning { background: var(--bg-tertiary); color: var(--accent-warning); border: 1px solid var(--accent-warning); }
 
 .toast-icon { font-size: 18px; flex-shrink: 0; }
-.toast-body { flex: 1; font-size: 13px; line-height: 1.4; }
+.toast-body {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 .toast-close {
   border: none; background: transparent;
   color: inherit; cursor: pointer; font-size: 14px;
@@ -833,6 +874,53 @@ body {
 .toast-close:hover { opacity: 1; }
 
 .toast.out { animation: toastSlideOut 0.2s ease-in forwards; }
+
+.notification-bell {
+  position: relative;
+}
+
+.bell-icon {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+.bell-icon path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.notification-panel {
+  position: absolute;
+  top: 56px;
+  right: var(--space-md);
+  width: min(360px, calc(100vw - 32px));
+  max-height: min(420px, calc(100vh - 88px));
+  padding: var(--space-md);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-toast);
+  z-index: 120;
+}
+
+.notification-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+
+.notification-panel-list {
+  margin-top: var(--space-sm);
+  color: var(--text-secondary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
 
 @keyframes toastSlideIn {
   from { transform: translateX(100%); opacity: 0; }
@@ -967,6 +1055,12 @@ body {
       <button class="titlebar-btn" id="helpBtn" title="帮助">?</button>
       <button class="titlebar-btn" id="languageBtn" title="切换语言">中</button>
       <button class="titlebar-btn" id="themeBtn" title="切换主题">🌙</button>
+      <button class="titlebar-btn notification-bell" id="notificationBtn" title="通知历史">
+        <svg class="bell-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path>
+          <path d="M13.7 21a2 2 0 0 1-3.4 0"></path>
+        </svg>
+      </button>
     </div>
   </div>
 
@@ -1004,7 +1098,7 @@ body {
           <div class="password-wrapper">
             <input type="password" class="password-input" id="passwordInput"
                    placeholder="输入加密密码..." oninput="updateStrength()">
-            <button class="password-toggle" id="passwordToggle" onclick="togglePassword()">👁</button>
+            <button class="password-toggle" id="passwordToggle" onclick="togglePassword()" title="显示/隐藏密码"><span class="password-eye"></span></button>
           </div>
           <div class="strength-meter" id="strengthMeter" style="display:none;">
             <div class="strength-segment"></div>
@@ -1049,7 +1143,7 @@ body {
               <button class="split-size-option" data-size="2000" onclick="selectSplitSize(2000)">2 GB</button>
             </div>
             <div class="split-hint">
-              输出 .enc.001、.enc.002...；拖入任意分卷时自动扫描同目录，缺失分卷会硬失败。
+              文件大小必须超过分卷大小才可开启；输出到同名前缀文件夹；解密时拖入完整分卷文件夹。
             </div>
           </div>
         </div>
@@ -1141,7 +1235,7 @@ body {
         <div class="password-wrapper">
           <input type="password" class="password-input" id="decryptPasswordInput"
                  placeholder="输入解密密码...">
-          <button class="password-toggle" onclick="toggleDecryptPassword()">👁</button>
+          <button class="password-toggle" id="decryptPasswordToggle" onclick="toggleDecryptPassword()" title="显示/隐藏密码"><span class="password-eye"></span></button>
         </div>
         <div class="keyfile-callout">.key 模式下请同时拖入匹配的 raw 32 bytes .key 密钥文件</div>
       </div>
@@ -1217,6 +1311,16 @@ body {
 
   <!-- ── Toast Container ── -->
   <div class="toast-container" id="toastContainer"></div>
+  <div class="notification-panel" id="notificationPanel" style="display:none;">
+    <div class="notification-panel-header">
+      <strong>通知历史</strong>
+      <button class="btn btn-secondary" onclick="clearNotifications()">清除通知</button>
+    </div>
+    <div class="notification-panel-list" id="notificationHistory">
+      最近 5 条通知显示在这里，[查看更多] 每次追加 5 条。
+    </div>
+    <button class="btn btn-secondary" onclick="loadMoreNotifications()">查看更多</button>
+  </div>
 
   <!-- ── Flow Navigation Bar (Demo) ── -->
   <div class="flow-bar" id="flowBar">
@@ -1344,20 +1448,21 @@ function togglePassword() {
   const btn = document.getElementById('passwordToggle');
   if (input.type === 'password') {
     input.type = 'text';
-    btn.textContent = '🙈';
   } else {
     input.type = 'password';
-    btn.textContent = '👁';
   }
+  btn.classList.toggle('is-visible', input.type === 'text');
 }
 
 function toggleDecryptPassword() {
   const input = document.getElementById('decryptPasswordInput');
+  const btn = document.getElementById('decryptPasswordToggle');
   if (input.type === 'password') {
     input.type = 'text';
   } else {
     input.type = 'password';
   }
+  btn.classList.toggle('is-visible', input.type === 'text');
 }
 
 function generatePassword() {
@@ -1497,12 +1602,12 @@ function simulateProgress(mode) {
           transitionTo('result-encrypt');
           if (state.splitEnabled) {
             document.getElementById('resultEncPath').textContent =
-              'video.mov.enc.001, video.mov.enc.002, video.mov.enc.003 已生成';
+              'video.mov.enc 文件夹已生成，内含 video.mov.enc.001 — .003';
             document.getElementById('resultEncName').textContent =
-              'video.mov.enc.001 — .003';
+              'video.mov.enc/ video.mov.enc.001 — .003';
             document.getElementById('resultEncSize').textContent =
               '3 × 1 GB 分卷 · AES-256-GCM';
-            showToast('success', '已生成 3 个分卷文件');
+            showToast('success', '分卷加密完成: video.mov.enc');
           } else {
             document.getElementById('resultEncPath').textContent = 'video.mov.enc 已生成';
             document.getElementById('resultEncName').textContent = 'video.mov.enc';
@@ -1592,6 +1697,20 @@ document.getElementById('themeBtn').addEventListener('click', () => {
 
 document.getElementById('helpBtn').addEventListener('click', () => {
   showToast('info', '拖入文件加密 · 拖入 .enc 解密 · 密码模式 · 零知识架构，完全本地运行');
+});
+
+document.getElementById('notificationBtn').addEventListener('click', (event) => {
+  event.stopPropagation();
+  const panel = document.getElementById('notificationPanel');
+  panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+});
+
+document.getElementById('notificationPanel').addEventListener('click', (event) => {
+  event.stopPropagation();
+});
+
+document.addEventListener('click', () => {
+  document.getElementById('notificationPanel').style.display = 'none';
 });
 
 // ============================================================

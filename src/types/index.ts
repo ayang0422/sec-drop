@@ -12,6 +12,14 @@ export interface Toast {
   id: string;
   type: 'success' | 'error' | 'warning' | 'info';
   message: string;
+  createdAt?: number;
+}
+
+export interface NotificationRecord {
+  id: string;
+  type: Toast['type'];
+  message: string;
+  createdAt: number;
 }
 
 export interface ProgressPayload {

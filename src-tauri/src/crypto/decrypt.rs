@@ -16,7 +16,13 @@ pub fn decrypt_file(
     output_path: &str,
     password: &str,
 ) -> Result<(), SecDropError> {
-    decrypt_file_with_cancel(input_path, output_path, password, || false)
+    decrypt_file_with_progress_and_cancel(
+        input_path,
+        output_path,
+        password,
+        |_, _| Ok(()),
+        || false,
+    )
 }
 
 pub fn decrypt_file_with_cancel<F>(
@@ -28,10 +34,43 @@ pub fn decrypt_file_with_cancel<F>(
 where
     F: FnMut() -> bool,
 {
+    decrypt_file_with_progress_and_cancel(
+        input_path,
+        output_path,
+        password,
+        |_, _| Ok(()),
+        should_cancel,
+    )
+}
+
+pub fn decrypt_file_with_progress<F>(
+    input_path: &str,
+    output_path: &str,
+    password: &str,
+    on_progress: F,
+) -> Result<(), SecDropError>
+where
+    F: FnMut(u64, u64) -> Result<(), SecDropError>,
+{
+    decrypt_file_with_progress_and_cancel(input_path, output_path, password, on_progress, || false)
+}
+
+pub fn decrypt_file_with_progress_and_cancel<F, C>(
+    input_path: &str,
+    output_path: &str,
+    password: &str,
+    on_progress: F,
+    should_cancel: C,
+) -> Result<(), SecDropError>
+where
+    F: FnMut(u64, u64) -> Result<(), SecDropError>,
+    C: FnMut() -> bool,
+{
     decrypt_with_master_key(
         input_path,
         output_path,
         CredentialSource::Password(password.to_string()),
+        on_progress,
         should_cancel,
     )
 }
@@ -44,6 +83,27 @@ pub fn decrypt_file_with_keyfile(
     decrypt_file_with_keyfile_cancel(input_path, output_path, keyfile_path, || false)
 }
 
+pub fn decrypt_file_with_keyfile_progress_and_cancel<F, C>(
+    input_path: &str,
+    output_path: &str,
+    keyfile_path: &str,
+    on_progress: F,
+    should_cancel: C,
+) -> Result<(), SecDropError>
+where
+    F: FnMut(u64, u64) -> Result<(), SecDropError>,
+    C: FnMut() -> bool,
+{
+    let key_material = fs::read(keyfile_path)?;
+    decrypt_with_master_key(
+        input_path,
+        output_path,
+        CredentialSource::KeyFile(key_material),
+        on_progress,
+        should_cancel,
+    )
+}
+
 pub fn decrypt_file_with_keyfile_cancel<F>(
     input_path: &str,
     output_path: &str,
@@ -53,11 +113,11 @@ pub fn decrypt_file_with_keyfile_cancel<F>(
 where
     F: FnMut() -> bool,
 {
-    let key_material = fs::read(keyfile_path)?;
-    decrypt_with_master_key(
+    decrypt_file_with_keyfile_progress_and_cancel(
         input_path,
         output_path,
-        CredentialSource::KeyFile(key_material),
+        keyfile_path,
+        |_, _| Ok(()),
         should_cancel,
     )
 }
@@ -71,6 +131,7 @@ fn decrypt_with_master_key(
     input_path: &str,
     output_path: &str,
     credential: CredentialSource,
+    mut on_progress: impl FnMut(u64, u64) -> Result<(), SecDropError>,
     mut should_cancel: impl FnMut() -> bool,
 ) -> Result<(), SecDropError> {
     let mut input = fs::File::open(input_path)?;
@@ -153,6 +214,7 @@ fn decrypt_with_master_key(
         let mut output = fs::File::create(&temp_path)?;
         let mut chunk_index: u64 = 1;
         let mut decoded_bytes: u64 = 0;
+        on_progress(decoded_bytes, metadata.original_size)?;
 
         while offset + 12 + 16 <= remaining.len() {
             if should_cancel() {
@@ -181,6 +243,7 @@ fn decrypt_with_master_key(
                 Ok(pt) => {
                     output.write_all(&pt)?;
                     decoded_bytes += pt.len() as u64;
+                    on_progress(decoded_bytes, metadata.original_size)?;
                     offset = ct_end;
                     chunk_index += 1;
                 }
@@ -423,6 +486,35 @@ mod tests {
         assert!(matches!(result, Err(SecDropError::Canceled)));
         assert!(!std::path::Path::new(&output).exists());
         assert!(!std::path::Path::new(&format!("{}.tmp", output)).exists());
+
+        cleanup(&input);
+        cleanup(&enc);
+        cleanup(&output);
+    }
+
+    #[test]
+    fn test_decrypt_reports_progress_until_complete() {
+        let input = test_path("dec_progress_in");
+        let enc = test_path("dec_progress_enc");
+        let output = test_path("dec_progress_out");
+        cleanup(&input);
+        cleanup(&enc);
+        cleanup(&output);
+
+        let data = vec![0xCCu8; CHUNK_SIZE + 17];
+        fs::write(&input, &data).unwrap();
+        encrypt_file(&input, &enc, "test-password").unwrap();
+        let mut events = Vec::new();
+
+        decrypt_file_with_progress(&enc, &output, "test-password", |processed, total| {
+            events.push((processed, total));
+            Ok(())
+        })
+        .unwrap();
+
+        assert_eq!(events.first(), Some(&(0, data.len() as u64)));
+        assert_eq!(events.last(), Some(&(data.len() as u64, data.len() as u64)));
+        assert!(events.len() >= 3);
 
         cleanup(&input);
         cleanup(&enc);

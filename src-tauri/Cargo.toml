@@ -1,6 +1,6 @@
 [package]
 name = "securedrop-temp"
-version = "0.1.0"
+version = "1.0.0"
 description = "SecureDrop - Zero-Knowledge File Encryption"
 authors = ["yancy"]
 edition = "2021"
