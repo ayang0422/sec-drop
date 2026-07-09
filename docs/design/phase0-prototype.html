@@ -854,7 +854,18 @@ body {
 .toast.warning { background: var(--bg-tertiary); color: var(--accent-warning); border: 1px solid var(--accent-warning); }
 
 .toast-icon { font-size: 18px; flex-shrink: 0; }
-.toast-body { flex: 1; font-size: 13px; line-height: 1.4; }
+.toast-body {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 .toast-close {
   border: none; background: transparent;
   color: inherit; cursor: pointer; font-size: 14px;
@@ -866,26 +877,33 @@ body {
 
 .notification-bell {
   position: relative;
+  width: 30px;
+  height: 30px;
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-default);
+  border-radius: 10px;
+  box-shadow: var(--shadow-button);
 }
 
 .bell-icon {
   position: relative;
-  width: 15px;
-  height: 16px;
+  width: 16px;
+  height: 18px;
   display: block;
-  border: 1.8px solid currentColor;
+  border: 2px solid currentColor;
   border-bottom: 0;
-  border-radius: 8px 8px 5px 5px;
+  border-radius: 10px 10px 6px 6px;
 }
 
 .bell-icon::before {
   content: '';
   position: absolute;
-  top: -4px;
+  top: -5px;
   left: 5px;
   width: 4px;
-  height: 4px;
-  border: 1.6px solid currentColor;
+  height: 5px;
+  border: 2px solid currentColor;
   border-bottom: 0;
   border-radius: 4px 4px 0 0;
 }
@@ -893,11 +911,11 @@ body {
 .bell-icon::after {
   content: '';
   position: absolute;
-  left: 4px;
-  bottom: -5px;
-  width: 7px;
-  height: 5px;
-  border-bottom: 1.8px solid currentColor;
+  left: 3px;
+  bottom: -6px;
+  width: 8px;
+  height: 6px;
+  border-bottom: 2px solid currentColor;
   border-radius: 0 0 7px 7px;
 }
 
@@ -926,6 +944,8 @@ body {
   margin-top: var(--space-sm);
   color: var(--text-secondary);
   font-size: 13px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 @keyframes toastSlideIn {
@@ -1608,7 +1628,7 @@ function simulateProgress(mode) {
               'video.mov.enc/ video.mov.enc.001 — .003';
             document.getElementById('resultEncSize').textContent =
               '3 × 1 GB 分卷 · AES-256-GCM';
-            showToast('success', '已生成 3 个分卷文件');
+            showToast('success', '分卷加密完成: video.mov.enc');
           } else {
             document.getElementById('resultEncPath').textContent = 'video.mov.enc 已生成';
             document.getElementById('resultEncName').textContent = 'video.mov.enc';
