@@ -1,0 +1,98 @@
+name: macOS Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag, for example v1.0.0"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    name: Build macOS ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-14-arm64
+            target: aarch64-apple-darwin
+          - arch: x64
+            runner: macos-15-intel
+            target: x86_64-apple-darwin
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust target
+        run: rustup target add ${{ matrix.target }}
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build macOS DMG
+        run: npm run tauri build -- --bundles dmg --target ${{ matrix.target }} --no-sign
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}-dmg
+          path: src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+    needs: build-macos
+    steps:
+      - name: Resolve release tag
+        id: release
+        shell: bash
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            echo "tag=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download DMG artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: macos-*-dmg
+          path: release-assets
+          merge-multiple: true
+
+      - name: Upload DMGs to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release.outputs.tag }}
+          name: SecureDrop ${{ steps.release.outputs.tag }}
+          fail_on_unmatched_files: true
+          files: release-assets/*.dmg
+          body: |
+            SecureDrop ${{ steps.release.outputs.tag }}
+
+            macOS:
+            - 已自动打包 macOS DMG。
+            - 当前没有 Apple Developer 账号，安装包未做 Developer ID 签名和 notarization 公证。
+            - 首次打开如遇到 macOS 安全提示，请右键点击 App 选择“打开”，或在“系统设置 > 隐私与安全性”中允许打开。
+
+            Windows/Linux:
+            - Windows 和 Linux 版本尚未验证，暂未自动打包。
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
