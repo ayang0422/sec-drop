@@ -269,7 +269,12 @@ function App() {
             title="通知历史"
             onClick={toggleNotificationPanel}
           >
-            <span className="bell-icon" aria-hidden="true" />
+            <svg className="bell-icon" viewBox="0 0 32 32" aria-hidden="true">
+              <path d="M11 27c1.1 2 2.7 3 5 3s3.9-1 5-3" />
+              <path d="M6.5 22.5c2.6-1.9 3.2-4.4 3.2-9.2 0-3.8 2.3-7.1 5.5-7.8.2-1.7 1.4-3 2.8-3 1.1 0 2.1.7 2.6 1.8" />
+              <path d="M22.5 7.3c1.8 1.5 2.8 3.7 2.8 6 0 4.8.6 7.3 3.2 9.2" />
+              <path d="M6.5 22.5c4.7 2.8 17.3 2.8 22 0" />
+            </svg>
             {notificationHistory.length > 0 && (
               <span className="notification-dot">
                 {notificationHistory.length > 9 ? '9+' : notificationHistory.length}
