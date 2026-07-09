@@ -70,6 +70,17 @@ function App() {
     document.documentElement.classList.add(theme);
   }, [theme]);
 
+  useEffect(() => {
+    if (!window.matchMedia) return undefined;
+    const query = window.matchMedia('(prefers-color-scheme: dark)');
+    const syncSystemTheme = (event: MediaQueryList | MediaQueryListEvent) => {
+      setTheme(event.matches ? 'dark' : 'light');
+    };
+    syncSystemTheme(query);
+    query.addEventListener('change', syncSystemTheme);
+    return () => query.removeEventListener('change', syncSystemTheme);
+  }, [setTheme]);
+
   const chooseOutputDir = useCallback(async (mode: 'encrypt' | 'decrypt') => {
     try {
       const selected = await open({

@@ -220,7 +220,7 @@ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helveti
 ### 9.6 分卷配置面板
 
 - Toggle 开关：[启用云同步分卷优化]
-- 下拉菜单：500MB / 1GB / 2GB / 自定义
+- 分卷大小选项：500MB / 1GB / 2GB
 - 说明文字：caption 字号，text-secondary 颜色
 - 仅当源文件大小大于当前分卷大小时允许开启分卷；否则开关置灰并显示原因。
 - 如果已开启分卷后文件/分卷大小变化导致配置无效，主加密按钮置灰，避免生成无意义的单分卷输出。
