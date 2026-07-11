@@ -295,7 +295,10 @@ mod tests {
     use std::fs;
 
     fn test_path(name: &str) -> String {
-        format!("/tmp/secdrop_{}", name)
+        std::env::temp_dir()
+            .join(format!("secdrop_{}", name))
+            .to_string_lossy()
+            .into_owned()
     }
 
     fn cleanup(path: &str) {
